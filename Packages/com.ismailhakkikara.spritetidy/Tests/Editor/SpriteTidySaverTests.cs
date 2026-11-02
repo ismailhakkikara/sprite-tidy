@@ -31,7 +31,7 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
 
         static System.Collections.Generic.List<string> Save(OutputType output)
         {
-            var settings = new FixSettings { Mode = ImageMode.Multiple, Output = output, Size = 128, Margin = 2, Pivot = Pivot.Bottom };
+            var settings = new FixSettings { Mode = ImageMode.Multiple, Output = output, Width = 128, Height = 128, Margin = 2, Pivot = Pivot.Bottom };
             return SpriteTidySaver.Save(Source, SpriteFixer.Fix(SpriteTidyIO.Load(Source), settings));
         }
 
@@ -101,7 +101,7 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
             string guid = AssetDatabase.AssetPathToGUID(Source);
             long before = IdOf(SpritesAt(Source).Single());
 
-            var settings = new FixSettings { Size = 128, Margin = 2, Pivot = Pivot.Bottom };
+            var settings = new FixSettings { Width = 128, Height = 128, Margin = 2, Pivot = Pivot.Bottom };
             SpriteTidySaver.Overwrite(Source, SpriteFixer.Fix(SpriteTidyIO.Load(Source), settings)[0]);
 
             Assert.AreEqual(guid, AssetDatabase.AssetPathToGUID(Source));
@@ -112,12 +112,24 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
         }
 
         [Test]
+        public void SavesAWideSpriteAtItsFullSize()
+        {
+            var settings = new FixSettings { Width = 128, Height = 36, Margin = 2, Pivot = Pivot.Bottom };
+            var paths = SpriteTidySaver.Save(Source, SpriteFixer.Fix(SpriteTidyIO.Load(Source), settings));
+
+            var sprite = SpritesAt(paths.Single()).Single();
+            Assert.AreEqual(new Rect(0, 0, 128, 36), sprite.rect);
+            Assert.AreEqual(64f, sprite.pivot.x, 0.01f);
+            Assert.AreEqual(2f, sprite.pivot.y, 0.01f);
+        }
+
+        [Test]
         public void OverwritingKeepsTheSpritesCutInTheSpriteEditor()
         {
             CutLikeTheSpriteEditor(Source, "frames_0", "frames_1");
             var before = SpritesAt(Source).Select(IdOf).ToArray();
 
-            var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Size = 128, Margin = 2 };
+            var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Width = 128, Height = 128, Margin = 2 };
             SpriteTidySaver.Overwrite(Source, SpriteFixer.Fix(SpriteTidyIO.Load(Source), settings)[0]);
 
             var sprites = SpritesAt(Source);

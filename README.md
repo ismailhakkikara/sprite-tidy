@@ -27,7 +27,7 @@ Open **Window → Sprite Tidy**, or select one or more images in the Project win
 | **Mode** | **Single**: the picture shows one object. **Multiple**: it shows several, like a sprite sheet. |
 | **Output** | Only for Multiple. **Sheet**: one texture with the objects in a grid of equal cells, in the same rows as the source. Made for animations: the frames are lined up, so they don't move from one frame to the next. **Separate**: one file for each object; good for icons. To pack separate sprites into one texture for performance, add them to a Unity [Sprite Atlas](https://docs.unity3d.com/Manual/sprite/atlas/atlas-landing.html). |
 | **Line up** | Only for Sheet: which part of every frame stays in the same place. **Bottom**: the base, for things that stand on the ground. **Center**: the middle, for things that spin or grow from their middle. **Top**: the top, when effects appear below the object. |
-| **Size** | Width and height of each sprite, in pixels. 512 by default. |
+| **Size** | Width and height of each sprite, in pixels. 512 × 512 by default. Sprites don't have to be square: a line can be 512 × 36. **Fit** keeps the longer side and shrinks the other until only the margin is left around the objects. With several images, the size fits all of them. |
 | **Margin** | Empty pixels between the object and the edges of its sprite. 8 by default. In a Sheet this also keeps neighboring sprites from bleeding into each other. |
 | **Pivot** | Where the object sits inside its sprite; the sprite pivot is set to the same point. **Bottom** makes objects stand on the bottom edge, centered on their base. In a Sheet, the whole animation is placed this way. |
 
@@ -90,7 +90,7 @@ update, change the tag in `Packages/manifest.json` to the [latest release](https
 using IsmailHakkiKara.SpriteTidy;
 using IsmailHakkiKara.SpriteTidy.Core;
 
-var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Size = 256, Pivot = Pivot.Bottom };
+var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Width = 256, Height = 256, Pivot = Pivot.Bottom };
 var images = SpriteFixer.Fix(SpriteTidyIO.Load("Assets/Art/chest.png"), settings);
 SpriteTidySaver.Save("Assets/Art/chest.png", images);
 ```

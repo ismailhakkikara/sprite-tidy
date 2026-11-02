@@ -20,7 +20,8 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         const int SolidAlpha = 128;
 
         readonly List<ImagePart> parts;
-        readonly int size;
+        readonly int cellWidth;
+        readonly int cellHeight;
 
         // Empty pixels kept free inside each cell edge.
         readonly int margin;
@@ -38,15 +39,19 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         readonly (double x, double y) cellPin;
         readonly (double x, double y) spritePivot;
 
+        // How much of a cell, margins left out, the objects need along each axis at scale 1.
+        readonly (double x, double y) reach;
+
         /// <param name="lineUp">
         /// For the frames of an animation: the part of every frame that is kept in the same place. The frames are
         /// lined up on it, and the whole animation is placed in the cell as the pivot says. Null to place every
         /// object at the pivot on its own.
         /// </param>
-        public SpriteLayout(List<ImagePart> parts, int size, int margin, Pivot pivot, LineUp? lineUp)
+        public SpriteLayout(List<ImagePart> parts, int cellWidth, int cellHeight, int margin, Pivot pivot, LineUp? lineUp)
         {
             this.parts = parts;
-            this.size = size;
+            this.cellWidth = cellWidth;
+            this.cellHeight = cellHeight;
             this.margin = margin;
             column = (int)pivot % 3 - 1;
             row = 1 - (int)pivot / 3;
@@ -63,19 +68,21 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 double right = parts.Select((p, i) => p.Image.Width - sourcePins[i].x).Max();
                 double below = sourcePins.Max(p => p.y);
                 double above = parts.Select((p, i) => p.Image.Height - sourcePins[i].y).Max();
-                double room = size - 2 * margin;
-                scale = Math.Min(room / (left + right), room / (below + above));
+                reach = (left + right, below + above);
+                scale = ScaleToFill();
 
-                double blockWidth = (left + right) * scale, blockHeight = (below + above) * scale;
-                double blockX = column < 0 ? margin : column > 0 ? size - margin - blockWidth : (size - blockWidth) / 2;
-                double blockY = row < 0 ? margin : row > 0 ? size - margin - blockHeight : (size - blockHeight) / 2;
+                double blockWidth = reach.x * scale, blockHeight = reach.y * scale;
+                double blockX = column < 0 ? margin : column > 0 ? cellWidth - margin - blockWidth : (cellWidth - blockWidth) / 2;
+                double blockY = row < 0 ? margin : row > 0 ? cellHeight - margin - blockHeight : (cellHeight - blockHeight) / 2;
                 cellPin = (blockX + left * scale, blockY + below * scale);
                 spritePivot = (blockX + (column + 1) / 2.0 * blockWidth, blockY + (row + 1) / 2.0 * blockHeight);
             }
             else
             {
                 sourcePins = parts.Select(p => PinPoint(p.Image)).ToList();
-                scale = SharedScale(sourcePins);
+                reach = (parts.Select((p, i) => Reach(column, sourcePins[i].x, p.Image.Width - sourcePins[i].x)).Max(),
+                         parts.Select((p, i) => Reach(row, sourcePins[i].y, p.Image.Height - sourcePins[i].y)).Max());
+                scale = ScaleToFill();
                 cellPin = PivotInCell();
                 spritePivot = cellPin;
             }
@@ -90,10 +97,24 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             }
         }
 
-        /// <summary>The object on its own <c>size</c> × <c>size</c> canvas.</summary>
+        /// <summary>
+        /// The cell that keeps the longer side of this one and shrinks the other side until only the margin is left
+        /// around the objects.
+        /// </summary>
+        public (int width, int height) FittedCell()
+        {
+            double scale = (Math.Max(cellWidth, cellHeight) - 2.0 * margin) / Math.Max(reach.x, reach.y);
+            return (FittedSide(reach.x * scale), FittedSide(reach.y * scale));
+        }
+
+        // Rounded up so the objects still fit, but not for the tiny error of a length that is already whole.
+        // At least 2 pixels of room, so the margin still fits in the new cell.
+        int FittedSide(double length) => Math.Max(2, (int)Math.Ceiling(length - 0.001)) + 2 * margin;
+
+        /// <summary>The object on its own canvas, the size of one cell.</summary>
         public OutputImage Cell(int index)
         {
-            var canvas = new RgbaImage(size, size);
+            var canvas = new RgbaImage(cellWidth, cellHeight);
             Draw(canvas, index, 0, 0);
             return new OutputImage(canvas, new[] { CellSprite(0, 0) });
         }
@@ -105,14 +126,14 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             var countInRow = new int[rows];
             foreach (var part in parts) countInRow[part.Row]++;
 
-            var sheet = new RgbaImage(countInRow.Max() * size, rows * size);
+            var sheet = new RgbaImage(countInRow.Max() * cellWidth, rows * cellHeight);
             var sprites = new List<SpriteArea>();
             var nextColumn = new int[rows];
             for (int i = 0; i < parts.Count; i++)
             {
                 int r = parts[i].Row;
-                int x = nextColumn[r]++ * size;
-                int y = (rows - 1 - r) * size; // row 0 is the top row, but texture y counts from the bottom
+                int x = nextColumn[r]++ * cellWidth;
+                int y = (rows - 1 - r) * cellHeight; // row 0 is the top row, but texture y counts from the bottom
                 Draw(sheet, i, x, y);
                 sprites.Add(CellSprite(x, y));
             }
@@ -127,21 +148,21 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             int y = cellY + (int)Math.Round(cellPin.y - pins[index].y);
 
             // Rounding can push an object a pixel past its cell when the margin is 0; keep it inside.
-            x = Math.Max(cellX, Math.Min(x, cellX + size - image.Width));
-            y = Math.Max(cellY, Math.Min(y, cellY + size - image.Height));
+            x = Math.Max(cellX, Math.Min(x, cellX + cellWidth - image.Width));
+            y = Math.Max(cellY, Math.Min(y, cellY + cellHeight - image.Height));
             target.Blit(image, x, y);
         }
 
         SpriteArea CellSprite(int x, int y)
         {
-            return new SpriteArea(new PixelRect(x, y, size, size), (float)(spritePivot.x / size), (float)(spritePivot.y / size));
+            return new SpriteArea(new PixelRect(x, y, cellWidth, cellHeight), (float)(spritePivot.x / cellWidth), (float)(spritePivot.y / cellHeight));
         }
 
         /// <summary>Where the pivot is inside a cell, in pixels.</summary>
         (double x, double y) PivotInCell()
         {
-            double x = column < 0 ? margin : column > 0 ? size - margin : size / 2.0;
-            double y = row < 0 ? margin : row > 0 ? size - margin : size / 2.0;
+            double x = column < 0 ? margin : column > 0 ? cellWidth - margin : cellWidth / 2.0;
+            double y = row < 0 ? margin : row > 0 ? cellHeight - margin : cellHeight / 2.0;
             return (x, y);
         }
 
@@ -209,33 +230,19 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             return last < 0 ? across / 2.0 : (first + last + 1) / 2.0;
         }
 
-        /// <summary>The largest scale at which every object, pinned at the pivot, fits inside the cell.</summary>
-        double SharedScale(List<(double x, double y)> sourcePins)
-        {
-            double scale = double.MaxValue;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var image = parts[i].Image;
-                scale = Math.Min(scale, Fit(column, sourcePins[i].x, image.Width - sourcePins[i].x));
-                scale = Math.Min(scale, Fit(row, sourcePins[i].y, image.Height - sourcePins[i].y));
-            }
-
-            return scale;
-        }
+        /// <summary>The largest scale at which all objects fit inside the cell.</summary>
+        double ScaleToFill() => Math.Min((cellWidth - 2.0 * margin) / reach.x, (cellHeight - 2.0 * margin) / reach.y);
 
         /// <summary>
-        /// Along one axis: the largest scale at which an object that reaches <paramref name="before"/> pixels before
-        /// its pin and <paramref name="after"/> pixels after it stays inside the cell.
+        /// Along one axis: how much of a cell an object needs at scale 1 when it reaches <paramref name="before"/>
+        /// pixels before its pin and <paramref name="after"/> pixels after it. A pin in the middle of the cell has
+        /// the same room on both sides, so the longer reach counts twice.
         /// </summary>
-        double Fit(int side, double before, double after)
+        static double Reach(int side, double before, double after)
         {
-            double whole = size - 2 * margin;
-            double half = size / 2.0 - margin;
-            if (side < 0) return Room(after, whole);
-            if (side > 0) return Room(before, whole);
-            return Math.Min(Room(before, half), Room(after, half));
+            if (side < 0) return after;
+            if (side > 0) return before;
+            return 2 * Math.Max(before, after);
         }
-
-        static double Room(double length, double space) => length <= 0 ? double.MaxValue : space / length;
     }
 }

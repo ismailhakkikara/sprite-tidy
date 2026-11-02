@@ -16,6 +16,8 @@ namespace IsmailHakkiKara.SpriteTidy
         const float Thumbnail = 56f;
         const float ThumbnailGap = 4f;
         const int PickerId = 0x5717;
+        const int MinSize = 2;
+        const int MaxSize = 4096;
         const string DontAskBeforeOverwrite = "IsmailHakkiKara.SpriteTidy.DontAskBeforeOverwrite";
         static readonly Color PivotColor = new Color(1f, 0.25f, 0.25f);
         static readonly Color CellColor = new Color(1f, 1f, 1f, 0.35f);
@@ -181,12 +183,14 @@ namespace IsmailHakkiKara.SpriteTidy
                 }
             }
 
-            settings.Size = Mathf.Clamp(EditorGUILayout.DelayedIntField(
-                new GUIContent("Size", "Width and height of each sprite, in pixels."), settings.Size), 16, 4096);
+            bool fit = DrawSize();
             settings.Margin = Mathf.Clamp(EditorGUILayout.DelayedIntField(
-                new GUIContent("Margin", "Empty pixels between the object and the edges of its sprite."), settings.Margin), 0, settings.Size / 2 - 1);
+                new GUIContent("Margin", "Empty pixels between the object and the edges of its sprite."), settings.Margin),
+                0, Mathf.Min(settings.Width, settings.Height) / 2 - 1);
             settings.Pivot = PivotGrid(settings.Pivot);
-            if (EditorGUI.EndChangeCheck()) Arrange();
+            bool changed = EditorGUI.EndChangeCheck();
+            if (fit) FitSize();
+            else if (changed) Arrange();
 
             EditorGUILayout.Space();
             if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message, MessageType.None);
@@ -207,6 +211,25 @@ namespace IsmailHakkiKara.SpriteTidy
             }
 
             if (Event.current.type == EventType.Repaint) settingsHeight = GUILayoutUtility.GetLastRect().yMax;
+        }
+
+        /// <summary>Draws the width and height of the sprites. Returns true when Fit was pressed.</summary>
+        bool DrawSize()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PrefixLabel(new GUIContent("Size", "Width and height of each sprite, in pixels."));
+                settings.Width = Mathf.Clamp(EditorGUILayout.DelayedIntField(settings.Width, GUILayout.MinWidth(38)), MinSize, MaxSize);
+                GUILayout.Label("×", GUILayout.ExpandWidth(false));
+                settings.Height = Mathf.Clamp(EditorGUILayout.DelayedIntField(settings.Height, GUILayout.MinWidth(38)), MinSize, MaxSize);
+
+                using (new EditorGUI.DisabledScope(images.Count == 0))
+                {
+                    return GUILayout.Button(new GUIContent("Fit",
+                        "Keeps the longer side and shrinks the other until only the margin is left around the objects. " +
+                        "With several images, the size fits all of them."), EditorStyles.miniButton, GUILayout.Width(32));
+                }
+            }
         }
 
         /// <summary>The images to fix, as thumbnails: click one to see its result.</summary>
@@ -464,6 +487,38 @@ namespace IsmailHakkiKara.SpriteTidy
             Repaint();
         }
 
+        /// <summary>Shrinks the size to the objects of all images. Images that can't be read are left out, as when saving.</summary>
+        void FitSize()
+        {
+            var readable = new List<CleanImage>();
+            try
+            {
+                for (int i = 0; i < images.Count; i++)
+                {
+                    if (images.Count > 1) EditorUtility.DisplayProgressBar("Sprite Tidy", FileName(images[i]), (float)i / images.Count);
+                    try
+                    {
+                        readable.Add(CleanOf(images[i]));
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning($"Sprite Tidy skipped {FileName(images[i])}: it could not be read: {e.Message}");
+                    }
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
+            (settings.Width, settings.Height) = SpriteFixer.FitSize(readable, settings);
+
+            // A field that is being edited would keep showing its old number.
+            GUI.FocusControl(null);
+            Arrange();
+            GUIUtility.ExitGUI();
+        }
+
         string Describe()
         {
             var image = ShownImage;
@@ -483,14 +538,14 @@ namespace IsmailHakkiKara.SpriteTidy
                 ? $"Found {Count(count, "object")} on {background} background."
                 : $"Found {Count(count, "object")} in {name}, on {background} background.";
 
-            string size = $"{settings.Size} × {settings.Size}";
+            string size = $"{settings.Width} × {settings.Height}";
             string makes;
             if (settings.Mode == ImageMode.Single)
                 makes = $"Makes one sprite of {size}.";
             else if (settings.Output == OutputType.Separate)
                 makes = $"Makes {Count(count, "file")} of {size}.";
             else
-                makes = $"Makes {Count(count, "sprite")} of {size} in a {result[0].Image.Width / settings.Size} × {result[0].Image.Height / settings.Size} grid.";
+                makes = $"Makes {Count(count, "sprite")} of {size} in a {result[0].Image.Width / settings.Width} × {result[0].Image.Height / settings.Height} grid.";
 
             var lines = new List<string> { found, makes };
             if (!InAssets(image)) lines.Add("The image must be in the Assets folder to save next to it.");

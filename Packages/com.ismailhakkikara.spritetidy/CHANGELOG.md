@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sprites don't have to be square: Size now has a width and a height, each from 2 to 4096 pixels. A line can be
+  512 × 36 instead of having empty space above and below it.
+- Fit: keeps the longer side and shrinks the other until only the margin is left around the objects. With several
+  images, the size fits all of them.
+
+### Changed
+
+- `FixSettings.Size` is replaced by `FixSettings.Width` and `FixSettings.Height`. Code that sets `Size` must now set
+  both.
+
 ## [0.3.0] - 2026-10-28
 
 ### Changed

@@ -25,7 +25,7 @@ public static class SampleBatch
         var pivot = (Pivot)Enum.Parse(typeof(Pivot), Argument("-pivot", "Bottom"));
         Directory.CreateDirectory(output);
 
-        var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Size = 256, Pivot = pivot };
+        var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Width = 256, Height = 256, Pivot = pivot };
         var summary = new StringBuilder();
         foreach (string file in Directory.GetFiles(input, "*.png").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
@@ -36,7 +36,7 @@ public static class SampleBatch
             stopwatch.Stop();
 
             SpriteTidyIO.SavePng(OverChecker(sheet.Image), Path.Combine(output, name + "__sheet.png"));
-            SpriteTidyIO.SavePng(OverChecker(Onion(sheet, settings.Size)), Path.Combine(output, name + "__onion.png"));
+            SpriteTidyIO.SavePng(OverChecker(Onion(sheet, settings.Width, settings.Height)), Path.Combine(output, name + "__onion.png"));
             SpriteTidyIO.SavePng(AlphaMap(sheet.Image), Path.Combine(output, name + "__alpha.png"));
 
             string line = $"{name}: background {clean.Background}, {clean.Parts.Count} objects, {stopwatch.ElapsedMilliseconds} ms";
@@ -56,9 +56,9 @@ public static class SampleBatch
     }
 
     /// <summary>All cells of a sheet blended on top of each other.</summary>
-    static RgbaImage Onion(OutputImage sheet, int size)
+    static RgbaImage Onion(OutputImage sheet, int width, int height)
     {
-        var sums = new float[size * size * 4];
+        var sums = new float[width * height * 4];
         foreach (var sprite in sheet.Sprites)
         {
             var cell = sheet.Image.Crop(sprite.Rect);
@@ -73,7 +73,7 @@ public static class SampleBatch
             }
         }
 
-        var onion = new RgbaImage(size, size);
+        var onion = new RgbaImage(width, height);
         int n = sheet.Sprites.Count;
         for (int i = 0; i < onion.Pixels.Length; i++)
         {

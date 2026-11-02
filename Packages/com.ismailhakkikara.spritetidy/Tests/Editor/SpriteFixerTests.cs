@@ -10,10 +10,23 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
     public class SpriteFixerTests
     {
         static IReadOnlyList<OutputImage> Fix(RgbaImage image, ImageMode mode, OutputType output = OutputType.Sheet, int size = 128,
-            Pivot pivot = Pivot.Center, LineUp lineUp = LineUp.Bottom, int margin = 2)
+            Pivot pivot = Pivot.Center, LineUp lineUp = LineUp.Bottom, int margin = 2, int? height = null)
         {
-            var settings = new FixSettings { Mode = mode, Output = output, Size = size, Margin = margin, Pivot = pivot, LineUp = lineUp };
+            var settings = new FixSettings { Mode = mode, Output = output, Width = size, Height = height ?? size, Margin = margin, Pivot = pivot, LineUp = lineUp };
             return SpriteFixer.Fix(image, settings);
+        }
+
+        /// <summary>A plain object of this size on a transparent image, with room around it.</summary>
+        static RgbaImage ObjectOf(int width, int height)
+        {
+            var image = Transparent(width + 20, height + 20);
+            FillRect(image, 10, 10, width, height, Red);
+            return image;
+        }
+
+        static (int width, int height) FitSize(FixSettings settings, params RgbaImage[] images)
+        {
+            return SpriteFixer.FitSize(images.Select(SpriteFixer.Clean), settings);
         }
 
         /// <summary>The middle of the widest row of solid pixels in each cell of a sheet, and that row.</summary>
@@ -78,6 +91,134 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
             var result = Fix(image, ImageMode.Single, margin: margin);
 
             Assert.AreEqual(new PixelRect(expectedStart, expectedStart, expectedSize, expectedSize), result[0].Image.FindBounds());
+        }
+
+        [Test]
+        public void AWideSpriteUsesItsWidthAndItsHeight()
+        {
+            var result = Fix(ObjectOf(100, 50), ImageMode.Single, size: 128, height: 64);
+
+            Assert.AreEqual(128, result[0].Image.Width);
+            Assert.AreEqual(64, result[0].Image.Height);
+            Assert.AreEqual(new PixelRect(0, 0, 128, 64), result[0].Sprites[0].Rect);
+            Assert.AreEqual(new PixelRect(4, 2, 120, 60), result[0].Image.FindBounds(), "the height limits the scale");
+        }
+
+        [TestCase(Pivot.Center, 0.5f, 0.5f)]
+        [TestCase(Pivot.Bottom, 0.5f, 2f / 32f)]
+        [TestCase(Pivot.TopRight, 126f / 128f, 30f / 32f)]
+        public void ThePivotOfAWideSpriteIsInsideItsOwnSides(Pivot pivot, float expectedX, float expectedY)
+        {
+            var sprite = Fix(ObjectOf(100, 20), ImageMode.Single, size: 128, height: 32, pivot: pivot)[0].Sprites[0];
+
+            Assert.AreEqual(expectedX, sprite.PivotX);
+            Assert.AreEqual(expectedY, sprite.PivotY);
+        }
+
+        [Test]
+        public void TheMarginStaysBelowHalfOfTheShorterSide()
+        {
+            var result = Fix(ObjectOf(100, 100), ImageMode.Single, size: 128, height: 8, margin: 16);
+
+            Assert.AreEqual(new PixelRect(63, 3, 2, 2), result[0].Image.FindBounds(), "a margin of 3 leaves 2 pixels of room");
+        }
+
+        [Test]
+        public void FitShrinksTheShorterSideOfALine()
+        {
+            var image = ObjectOf(1000, 40);
+            var settings = new FixSettings { Margin = 8 };
+
+            Assert.AreEqual((512, 36), FitSize(settings, image));
+
+            settings.Height = 36;
+            Assert.AreEqual(new PixelRect(8, 8, 496, 20), SpriteFixer.Fix(image, settings)[0].Image.FindBounds(), "the same scale, with only the margin left");
+        }
+
+        [Test]
+        public void FitShrinksTheWidthOfATallObject()
+        {
+            Assert.AreEqual((36, 512), FitSize(new FixSettings { Margin = 8 }, ObjectOf(40, 1000)));
+        }
+
+        [Test]
+        public void FitGivesTheSameSizeWhenPressedAgain()
+        {
+            Assert.AreEqual((512, 36), FitSize(new FixSettings { Height = 36, Margin = 8 }, ObjectOf(1000, 40)));
+        }
+
+        [Test]
+        public void FitRepairsASideThatWasMadeTooShort()
+        {
+            Assert.AreEqual((512, 34), FitSize(new FixSettings { Height = 16, Margin = 7 }, ObjectOf(1000, 40)));
+        }
+
+        [Test]
+        public void FitFitsAllImages()
+        {
+            var settings = new FixSettings { Margin = 8 };
+
+            Assert.AreEqual((512, 66), FitSize(settings, ObjectOf(1000, 40), ObjectOf(1000, 100)));
+            Assert.AreEqual((512, 512), FitSize(settings, ObjectOf(1000, 40), ObjectOf(40, 1000)), "one is wide and one is tall");
+        }
+
+        [Test]
+        public void FitKeepsTheSizeWhenThereAreNoObjects()
+        {
+            Assert.AreEqual((300, 200), FitSize(new FixSettings { Width = 300, Height = 200 }, Transparent(32, 32)));
+        }
+
+        [Test]
+        public void FitNeverLeavesAThinLineWithoutRoom()
+        {
+            Assert.AreEqual((512, 2), FitSize(new FixSettings { Margin = 0 }, ObjectOf(4000, 2)));
+        }
+
+        [TestCase(Pivot.Center)]
+        [TestCase(Pivot.Bottom)]
+        [TestCase(Pivot.TopLeft)]
+        [TestCase(Pivot.Right)]
+        public void FitKeepsObjectsInsideTheMarginWhateverThePivot(Pivot pivot)
+        {
+            // A wide body with something sticking out on its left at the top, so its base is not in its middle.
+            var image = Transparent(300, 100);
+            FillRect(image, 40, 20, 200, 40, Red);
+            FillRect(image, 20, 45, 20, 15, Gold);
+            var settings = new FixSettings { Width = 256, Height = 256, Margin = 4, Pivot = pivot };
+
+            (settings.Width, settings.Height) = FitSize(settings, image);
+
+            var bounds = SpriteFixer.Fix(image, settings)[0].Image.FindBounds();
+            Assert.AreEqual(256, settings.Width);
+            Assert.That(settings.Height, Is.LessThan(256));
+            Assert.That(bounds.X, Is.GreaterThanOrEqualTo(4));
+            Assert.That(bounds.Y, Is.GreaterThanOrEqualTo(4));
+            Assert.That(bounds.XMax, Is.LessThanOrEqualTo(settings.Width - 4));
+            Assert.That(bounds.YMax, Is.LessThanOrEqualTo(settings.Height - 4));
+        }
+
+        [Test]
+        public void FitUsesTheWholeBlockOfASheet()
+        {
+            // The frames are as wide, and the last one is taller, so it decides the height of the cells.
+            var image = Transparent(400, 80);
+            FillRect(image, 10, 10, 100, 20, Red);
+            FillRect(image, 140, 10, 100, 20, Red);
+            FillRect(image, 270, 10, 100, 30, Red);
+            var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.Sheet, Width = 128, Height = 128, Margin = 2 };
+
+            (settings.Width, settings.Height) = FitSize(settings, image);
+            Assert.AreEqual((128, 42), (settings.Width, settings.Height));
+
+            var sheet = SpriteFixer.Fix(image, settings)[0];
+            Assert.AreEqual(3 * 128, sheet.Image.Width);
+            Assert.AreEqual(42, sheet.Image.Height);
+            foreach (var sprite in sheet.Sprites)
+            {
+                var bounds = sheet.Image.Crop(sprite.Rect).FindBounds();
+                Assert.AreEqual(2, bounds.Y, "standing on the bottom margin");
+                Assert.That(bounds.YMax, Is.LessThanOrEqualTo(40));
+            }
         }
 
         [Test]
@@ -226,6 +367,23 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
             Assert.AreEqual(new PixelRect(0, 64, 64, 64), rects[0], "the first sprite is top left");
             Assert.AreEqual(new PixelRect(128, 64, 64, 64), rects[2]);
             Assert.AreEqual(new PixelRect(0, 0, 64, 64), rects[3], "the second row starts on the left");
+        }
+
+        [Test]
+        public void SheetCellsCanBeWiderThanTall()
+        {
+            var image = Transparent(300, 200);
+            for (int i = 0; i < 3; i++) FillRect(image, 20 + i * 100, 130, 60, 20, Red);
+            for (int i = 0; i < 2; i++) FillRect(image, 20 + i * 100, 30, 60, 20, Gold);
+
+            var result = Fix(image, ImageMode.Multiple, OutputType.Sheet, 64, height: 32);
+
+            Assert.AreEqual(3 * 64, result[0].Image.Width);
+            Assert.AreEqual(2 * 32, result[0].Image.Height);
+            var rects = result[0].Sprites.Select(s => s.Rect).ToArray();
+            Assert.AreEqual(new PixelRect(0, 32, 64, 32), rects[0], "the first sprite is top left");
+            Assert.AreEqual(new PixelRect(128, 32, 64, 32), rects[2]);
+            Assert.AreEqual(new PixelRect(0, 0, 64, 32), rects[3], "the second row starts on the left");
         }
 
         [Test]

@@ -57,8 +57,11 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         public ImageMode Mode = ImageMode.Single;
         public OutputType Output = OutputType.Sheet;
 
-        /// <summary>Width and height of each sprite, in pixels.</summary>
-        public int Size = 512;
+        /// <summary>Width of each sprite, in pixels.</summary>
+        public int Width = 512;
+
+        /// <summary>Height of each sprite, in pixels.</summary>
+        public int Height = 512;
 
         /// <summary>Empty pixels between the object and the edges of its sprite.</summary>
         public int Margin = 8;
@@ -135,15 +138,47 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         public static IReadOnlyList<OutputImage> Arrange(CleanImage clean, FixSettings settings)
         {
-            var parts = clean.Parts.ToList();
+            var parts = PartsOf(clean, settings);
             if (parts.Count == 0) return Array.Empty<OutputImage>();
-            if (settings.Mode == ImageMode.Single) parts = new List<ImagePart> { Combine(parts) };
 
-            bool sheet = settings.Mode == ImageMode.Multiple && settings.Output == OutputType.Sheet;
-            int margin = Math.Max(0, Math.Min(settings.Margin, settings.Size / 2 - 1));
-            var layout = new SpriteLayout(parts, settings.Size, margin, settings.Pivot, sheet ? settings.LineUp : (LineUp?)null);
-            if (sheet) return new[] { layout.Sheet() };
+            var layout = LayoutOf(parts, settings);
+            if (IsSheet(settings)) return new[] { layout.Sheet() };
             return Enumerable.Range(0, parts.Count).Select(layout.Cell).ToList();
+        }
+
+        /// <summary>
+        /// The size that keeps the longer side of the settings and shrinks the other side until only the margin is
+        /// left around the objects. With several images, the smallest such size that fits all of them, so each one
+        /// keeps its scale. The size of the settings when no image has objects.
+        /// </summary>
+        public static (int width, int height) FitSize(IEnumerable<CleanImage> images, FixSettings settings)
+        {
+            int width = 0, height = 0;
+            foreach (var clean in images)
+            {
+                var parts = PartsOf(clean, settings);
+                if (parts.Count == 0) continue;
+
+                var fitted = LayoutOf(parts, settings).FittedCell();
+                width = Math.Max(width, fitted.width);
+                height = Math.Max(height, fitted.height);
+            }
+
+            return width == 0 ? (settings.Width, settings.Height) : (width, height);
+        }
+
+        static bool IsSheet(FixSettings settings) => settings.Mode == ImageMode.Multiple && settings.Output == OutputType.Sheet;
+
+        static List<ImagePart> PartsOf(CleanImage clean, FixSettings settings)
+        {
+            var parts = clean.Parts.ToList();
+            return parts.Count > 0 && settings.Mode == ImageMode.Single ? new List<ImagePart> { Combine(parts) } : parts;
+        }
+
+        static SpriteLayout LayoutOf(List<ImagePart> parts, FixSettings settings)
+        {
+            int margin = Math.Max(0, Math.Min(settings.Margin, Math.Min(settings.Width, settings.Height) / 2 - 1));
+            return new SpriteLayout(parts, settings.Width, settings.Height, margin, settings.Pivot, IsSheet(settings) ? settings.LineUp : (LineUp?)null);
         }
 
         /// <summary>Puts all objects back into one, for an image that shows a single object.</summary>
