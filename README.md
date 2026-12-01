@@ -66,9 +66,10 @@ them keeps working. (If the Mode changes from Single to Multiple or back, the ol
    belong to, faint glows go to the nearest object, and stray specks are dropped. In Single mode everything stays one object.
    With Split by Grid, everything in a cell of the grid is one frame, and the rows of the grid are kept.
 4. **Objects are scaled and placed.** All objects share one scale, so none grows or shrinks against the others. In a
-   Sheet, the frames are first lined up (with Bottom, on the middle of the lowest part of each frame, the same height
-   for every frame); then the whole animation is scaled to fit and placed at the pivot. So a chest stays in place even
-   when its lid opens or sparkles appear on one side. In Separate and Single, each object is placed at the pivot on its own.
+   Sheet, the frames are first lined up (with Bottom, on the bottom of each frame, and sideways on its bulk, the
+   columns where most of the body is, so a sword or a slash that reaches the ground doesn't move it); then the whole
+   animation is scaled to fit and placed at the pivot. So a chest stays in place even when its lid opens or sparkles
+   appear on one side. In Separate and Single, each object is placed at the pivot on its own.
 
 ## Installation
 

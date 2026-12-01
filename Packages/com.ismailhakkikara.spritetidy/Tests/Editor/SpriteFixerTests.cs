@@ -329,6 +329,30 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
         }
 
         [Test]
+        public void TheBodyStaysInPlaceWhenASwordReachesTheGround()
+        {
+            // The same body in every frame; in the middle one a sword lies on the ground to its right, so the bottom
+            // rows of that frame are much wider than its body.
+            var image = Transparent(450, 150);
+            foreach (int x in new[] { 20, 160, 330 }) FillRect(image, x, 10, 60, 100, Red);
+            FillRect(image, 220, 10, 50, 8, Gold);
+
+            var sheet = Fix(image, ImageMode.Multiple, OutputType.Sheet, 128, Pivot.Bottom)[0];
+
+            var lefts = sheet.Sprites.Select(s =>
+            {
+                var cell = sheet.Image.Crop(s.Rect);
+                int left = int.MaxValue;
+                for (int y = 0; y < cell.Height; y++)
+                for (int x = 0; x < cell.Width; x++)
+                    if (cell[x, y].A == 255 && cell[x, y].G < 100) left = Math.Min(left, x);
+                return left;
+            }).ToList();
+            Assert.AreEqual(3, lefts.Count);
+            Assert.That(lefts.Max() - lefts.Min(), Is.LessThanOrEqualTo(1), "the body does not jump sideways");
+        }
+
+        [Test]
         public void TopLineUpKeepsTheObjectStillWhenEffectsChangeBelowIt()
         {
             // A box with a flame under it that grows from frame to frame.

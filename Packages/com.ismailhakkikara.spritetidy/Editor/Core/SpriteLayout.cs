@@ -19,6 +19,13 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         // Pixels at least this opaque count when finding the base.
         const int SolidAlpha = 128;
 
+        // Sideways, the frames of a sheet are lined up on their bulk, the body, rather than the middle of their base: a
+        // sword, a slash or a shadow that reaches the base moves its middle, and the body would jump. Each frame is moved
+        // to where its solid columns best match those of the other frames, at most this share of the widest frame away
+        // from its base middle, in this many rounds.
+        const double BulkReach = 0.25;
+        const int BulkRounds = 4;
+
         readonly List<ImagePart> parts;
         readonly int cellWidth;
         readonly int cellHeight;
@@ -186,22 +193,85 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         }
 
         /// <summary>
-        /// The point of every frame that is kept in the same place. Bottom and Top use the middle of the frame's
-        /// bottom or top rows, with the same number of rows for every frame. Center uses the middle of its bounds.
+        /// The point of every frame that is kept in the same place. Bottom and Top use the bottom or top of the frame,
+        /// and sideways its bulk, starting from the middle of its bottom or top rows, with the same number of rows for
+        /// every frame. Center uses the middle of its bounds.
         /// </summary>
         List<(double x, double y)> LineUpPoints(LineUp lineUp)
         {
+            if (lineUp == LineUp.Center) return parts.Select(p => (p.Image.Width / 2.0, p.Image.Height / 2.0)).ToList();
+
             int rows = BandFor(parts.Min(p => p.Image.Height));
-            return parts.Select(p =>
+            bool bottom = lineUp == LineUp.Bottom;
+            var middles = parts.Select(p => BaseMiddle(p.Image, alongRows: true, atStart: bottom, rows)).ToList();
+            var xs = parts.Count > 1 ? LineUpBulk(middles) : middles;
+            return parts.Select((p, i) => (xs[i], bottom ? 0.0 : (double)p.Image.Height)).ToList();
+        }
+
+        /// <summary>
+        /// Moves each frame sideways from <paramref name="start"/>, a point in each frame, to where its solid columns
+        /// best match those of all other frames, and returns the moved points: one line in every frame, through its bulk.
+        /// </summary>
+        List<double> LineUpBulk(List<double> start)
+        {
+            int n = parts.Count;
+            var columns = parts.Select(p => SolidColumns(p.Image)).ToList();
+
+            // Column x of frame i lies at x + offset[i] on a line shared by all frames, the start points at 0.
+            var first = start.Select(x => -(int)Math.Round(x)).ToArray();
+            var offset = (int[])first.Clone();
+            int reach = Math.Max(1, (int)(parts.Max(p => p.Image.Width) * BulkReach));
+            int from = first.Min() - reach;
+            var all = new double[first.Select((o, i) => o + columns[i].Length).Max() + reach - from];
+
+            void Add(int i, int sign)
             {
-                var image = p.Image;
-                switch (lineUp)
+                for (int x = 0; x < columns[i].Length; x++) all[x + offset[i] - from] += sign * columns[i][x];
+            }
+
+            double Match(int i, int o)
+            {
+                double sum = 0;
+                for (int x = 0; x < columns[i].Length; x++) sum += all[x + o - from] * columns[i][x];
+                return sum;
+            }
+
+            for (int i = 0; i < n; i++) Add(i, 1);
+            for (int round = 0; round < BulkRounds; round++)
+            {
+                for (int i = 0; i < n; i++)
                 {
-                    case LineUp.Bottom: return (BaseMiddle(image, alongRows: true, atStart: true, rows), 0.0);
-                    case LineUp.Top: return (BaseMiddle(image, alongRows: true, atStart: false, rows), (double)image.Height);
-                    default: return (image.Width / 2.0, image.Height / 2.0);
+                    // Against the other frames only, and on a tie the place nearest the start.
+                    Add(i, -1);
+                    int best = first[i];
+                    double bestMatch = Match(i, best);
+                    for (int d = 1; d <= reach; d++)
+                    {
+                        foreach (int o in new[] { first[i] - d, first[i] + d })
+                        {
+                            double match = Match(i, o);
+                            if (match <= bestMatch) continue;
+                            bestMatch = match;
+                            best = o;
+                        }
+                    }
+
+                    offset[i] = best;
+                    Add(i, 1);
                 }
-            }).ToList();
+            }
+
+            return offset.Select(o => (double)-o).ToList();
+        }
+
+        /// <summary>How many solid pixels each column of an image has.</summary>
+        static int[] SolidColumns(RgbaImage image)
+        {
+            var count = new int[image.Width];
+            for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++)
+                if (image[x, y].A >= SolidAlpha) count[x]++;
+            return count;
         }
 
         static int BandFor(int length) => Math.Max(1, (int)Math.Round(length * BaseShare));

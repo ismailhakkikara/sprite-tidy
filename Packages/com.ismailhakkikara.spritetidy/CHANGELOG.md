@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- In a Sheet lined up at the Bottom or Top, a frame jumped sideways when something other than the feet reached its
+  bottom rows, like a sword, a slash or a shadow: the middle of those rows was kept in place. Sideways, frames are now
+  lined up on their bulk, the columns where most of the body is, starting from that middle.
+
 ## [0.5.1] - 2026-12-01
 
 ### Fixed
