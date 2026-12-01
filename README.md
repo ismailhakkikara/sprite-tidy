@@ -14,7 +14,7 @@ Images from ChatGPT and other image generators rarely come out consistent:
 
 Sprite Tidy fixes these inside the Unity Editor. Your original file is only changed if you choose to overwrite it.
 
-> **Status:** v0.4.1. Images that Sprite Tidy handles badly are very welcome in the issues.
+> **Status:** v0.5.0. Images that Sprite Tidy handles badly are very welcome in the issues.
 
 ## Usage
 
@@ -91,10 +91,10 @@ Or, with the [OpenUPM CLI](https://openupm.com/docs/getting-started-cli.html): `
 In the Package Manager, choose **+ → Add package from git URL…** and enter:
 
 ```
-https://github.com/ismailhakkikara/sprite-tidy.git?path=/Packages/com.ismailhakkikara.spritetidy#v0.4.1
+https://github.com/ismailhakkikara/sprite-tidy.git?path=/Packages/com.ismailhakkikara.spritetidy#v0.5.0
 ```
 
-The tag at the end (`#v0.4.1`) is the version. The Package Manager can't see new versions of a git package, so to
+The tag at the end (`#v0.5.0`) is the version. The Package Manager can't see new versions of a git package, so to
 update, change the tag in `Packages/manifest.json` to the [latest release](https://github.com/ismailhakkikara/sprite-tidy/releases).
 
 ### From code
