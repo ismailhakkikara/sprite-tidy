@@ -22,6 +22,27 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         /// <summary>The row the object was in, counting from the top of the source image (0 = top row).</summary>
         public int Row { get; }
+
+        /// <summary>Puts several objects into one, in this row.</summary>
+        internal static ImagePart Combine(IReadOnlyList<ImagePart> parts, int row)
+        {
+            if (parts.Count == 1) return new ImagePart(parts[0].Image, parts[0].SourceRect, row);
+
+            var bounds = parts.Aggregate(PixelRect.Empty, (all, p) => all.Union(p.SourceRect));
+            var image = new RgbaImage(bounds.Width, bounds.Height);
+            foreach (var part in parts)
+            {
+                int offsetX = part.SourceRect.X - bounds.X, offsetY = part.SourceRect.Y - bounds.Y;
+                for (int y = 0; y < part.Image.Height; y++)
+                for (int x = 0; x < part.Image.Width; x++)
+                {
+                    var p = part.Image[x, y];
+                    if (p.A > 0) image[offsetX + x, offsetY + y] = p;
+                }
+            }
+
+            return new ImagePart(image, bounds, row);
+        }
     }
 
     /// <summary>Finds the separate objects in an image with a transparent background, in reading order.</summary>
@@ -44,6 +65,10 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         // Faint pixels this close to an object (share of the image's longer side) belong to it; farther ones are dropped.
         const double GlowReach = 0.03;
 
+        // For frames in a grid: a piece smaller than this share of the image is a speck, left from the background.
+        // Specks are 1 to 4 pixels in a 1536 × 1024 sheet; the smallest sparks of an explosion are over 30.
+        const double SpeckShare = 0.00001;
+
         sealed class Piece
         {
             public int Area;
@@ -63,19 +88,71 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         public static List<ImagePart> Find(RgbaImage image)
         {
-            int w = image.Width, h = image.Height, n = w * h;
-            var pixels = image.Pixels;
-            var queue = new int[n];
-
-            var pieceOf = LabelSolidPixels(pixels, w, h, queue, out var pieces);
+            var queue = new int[image.Width * image.Height];
+            var pieceOf = LabelSolidPixels(image.Pixels, image.Width, image.Height, queue, out var pieces);
             if (pieces.Count == 0) return WholeImage(image);
 
-            var groupOf = GroupPieces(pieces, Math.Max(w, h));
+            var groupOf = GroupPieces(pieces, Math.Max(image.Width, image.Height));
+            var owner = GrowObjects(image, pieceOf, groupOf, queue, out var groups);
+            return InReadingOrder(CutOut(image, owner, groups.Count));
+        }
 
-            // Number the groups that are kept and start each object from its solid pixels.
+        /// <summary>
+        /// For a sprite sheet whose frames sit in a grid of equal cells: finds one object in each cell, with
+        /// everything in it, so loose pieces like a shadow or sparks stay with their frame. Each piece goes to the
+        /// cell its middle is in, so no piece is cut. Within a cell, bits much smaller than its largest piece are
+        /// dropped as noise when they are far from the rest. Empty cells and rows are left out.
+        /// </summary>
+        /// <returns>The frames in reading order; <see cref="ImagePart.Row"/> is the row of the grid they are in.</returns>
+        public static List<ImagePart> FindFrames(RgbaImage image, int columns, int rows)
+        {
+            if (columns < 1) throw new ArgumentOutOfRangeException(nameof(columns), columns, "There must be at least one column.");
+            if (rows < 1) throw new ArgumentOutOfRangeException(nameof(rows), rows, "There must be at least one row.");
+
+            int w = image.Width, h = image.Height;
+            var queue = new int[w * h];
+            var pieceOf = LabelSolidPixels(image.Pixels, w, h, queue, out var pieces);
+            if (pieces.Count == 0) return WholeImage(image);
+
+            var cellOf = pieces.Select(p => FrameGrid.CellOf(p.Bounds, w, h, columns, rows)).ToArray();
+            var groupOf = GroupByCell(pieces, cellOf, w, h);
+            var owner = GrowObjects(image, pieceOf, groupOf, queue, out var cells);
+
+            var frames = new List<ImagePart>(cells.Count);
+            int row = -1, lastGridRow = -1;
+            foreach (var frame in CutOut(image, owner, cells.Count).OrderBy(f => cells[f.index]))
+            {
+                int gridRow = cells[frame.index] / columns;
+                if (gridRow != lastGridRow)
+                {
+                    lastGridRow = gridRow;
+                    row++;
+                }
+
+                frames.Add(new ImagePart(frame.image, frame.rect, row));
+            }
+
+            return frames;
+        }
+
+        /// <summary>
+        /// Starts an object from the solid pixels of each group that is kept, and grows it into the faint pixels
+        /// around it. Returns the object each pixel belongs to, or -1; <paramref name="groups"/> has the group of each
+        /// object.
+        /// </summary>
+        static int[] GrowObjects(RgbaImage image, int[] pieceOf, int[] groupOf, int[] queue, out List<int> groups)
+        {
+            int w = image.Width, h = image.Height, n = w * h;
+            var pixels = image.Pixels;
+
             var objectOfGroup = new Dictionary<int, int>();
+            groups = new List<int>();
             foreach (int g in groupOf)
-                if (g >= 0 && !objectOfGroup.ContainsKey(g)) objectOfGroup[g] = objectOfGroup.Count;
+            {
+                if (g < 0 || objectOfGroup.ContainsKey(g)) continue;
+                objectOfGroup[g] = groups.Count;
+                groups.Add(g);
+            }
 
             var owner = new int[n];
             var distance = new int[n];
@@ -89,20 +166,19 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 queue[tail++] = i;
             }
 
-            // Grow each object into the faint pixels around it.
             int glowSteps = (int)Math.Ceiling(GlowReach * Math.Max(w, h));
             for (int head = 0; head < tail; head++)
             {
                 int i = queue[head];
                 if (distance[i] >= glowSteps) continue;
                 int x = i % w;
-                if (x > 0) Grow(i, i - 1);
-                if (x < w - 1) Grow(i, i + 1);
-                if (i >= w) Grow(i, i - w);
-                if (i < (h - 1) * w) Grow(i, i + w);
+                if (x > 0) Claim(i, i - 1);
+                if (x < w - 1) Claim(i, i + 1);
+                if (i >= w) Claim(i, i - w);
+                if (i < (h - 1) * w) Claim(i, i + w);
             }
 
-            void Grow(int from, int to)
+            void Claim(int from, int to)
             {
                 if (owner[to] >= 0 || pixels[to].A == 0) return;
                 owner[to] = owner[from];
@@ -110,7 +186,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 queue[tail++] = to;
             }
 
-            return CutOut(image, owner, objectOfGroup.Count);
+            return owner;
         }
 
         /// <summary>Used when nothing is solid enough to count as an object: everything visible is one object.</summary>
@@ -229,6 +305,43 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             return group;
         }
 
+        /// <summary>
+        /// For frames in a grid: the group of each piece is the cell it is in. Specks are dropped (-1), so they don't
+        /// stretch a frame or make an empty cell a frame. As in <see cref="GroupPieces"/>, a piece much smaller than
+        /// the largest one of its cell is a fragment, which is dropped too when it is far from the rest of its cell.
+        /// </summary>
+        static int[] GroupByCell(List<Piece> pieces, int[] cellOf, int width, int height)
+        {
+            int count = pieces.Count;
+            double speck = SpeckShare * width * height;
+            var group = new int[count];
+            var largest = new Dictionary<int, int>();
+            for (int i = 0; i < count; i++)
+            {
+                if (pieces[i].Area < speck) group[i] = -1;
+                else largest[cellOf[i]] = Math.Max(pieces[i].Area, largest.TryGetValue(cellOf[i], out int area) ? area : 0);
+            }
+
+            var cellBounds = new Dictionary<int, PixelRect>();
+            for (int i = 0; i < count; i++)
+            {
+                int cell = cellOf[i];
+                if (group[i] < 0 || pieces[i].Area < largest[cell] * FragmentShare) continue;
+                group[i] = cell;
+                cellBounds[cell] = cellBounds.TryGetValue(cell, out var bounds) ? bounds.Union(pieces[i].Bounds) : pieces[i].Bounds;
+            }
+
+            // Every cell with a piece that is not a speck has one that is not a fragment either: its largest.
+            double reach = FragmentReach * Math.Max(width, height);
+            for (int i = 0; i < count; i++)
+            {
+                if (group[i] < 0 || pieces[i].Area >= largest[cellOf[i]] * FragmentShare) continue;
+                group[i] = pieces[i].Bounds.GapTo(cellBounds[cellOf[i]]) <= reach ? cellOf[i] : -1;
+            }
+
+            return group;
+        }
+
         static Dictionary<int, PixelRect> GroupBounds(List<Piece> pieces, List<int> members, Func<int, int> find)
         {
             var bounds = new Dictionary<int, PixelRect>();
@@ -241,7 +354,8 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             return bounds;
         }
 
-        static List<ImagePart> CutOut(RgbaImage image, int[] owner, int objectCount)
+        /// <summary>Each object cut to its bounds, with the number it has in <paramref name="owner"/>. Objects without pixels are left out.</summary>
+        static List<(RgbaImage image, PixelRect rect, int index)> CutOut(RgbaImage image, int[] owner, int objectCount)
         {
             int w = image.Width, h = image.Height;
             var extents = new Piece[objectCount];
@@ -253,7 +367,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 if (o >= 0) extents[o].Add(x, y);
             }
 
-            var cut = new List<(RgbaImage image, PixelRect rect)>(objectCount);
+            var cut = new List<(RgbaImage image, PixelRect rect, int index)>(objectCount);
             for (int o = 0; o < objectCount; o++)
             {
                 if (extents[o].Area == 0) continue;
@@ -266,24 +380,24 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                     if (owner[i] == o) part.Pixels[y * rect.Width + x] = image.Pixels[i];
                 }
 
-                cut.Add((part, rect));
+                cut.Add((part, rect, o));
             }
 
-            return InReadingOrder(cut);
+            return cut;
         }
 
         /// <summary>Puts the objects in rows from top to bottom, and left to right within a row.</summary>
-        static List<ImagePart> InReadingOrder(List<(RgbaImage image, PixelRect rect)> objects)
+        static List<ImagePart> InReadingOrder(List<(RgbaImage image, PixelRect rect, int index)> objects)
         {
             var topFirst = objects.OrderByDescending(o => o.rect.Y + o.rect.Height / 2.0).ToList();
-            var rows = new List<List<(RgbaImage image, PixelRect rect)>>();
+            var rows = new List<List<(RgbaImage image, PixelRect rect, int index)>>();
             double rowCenter = 0, rowHalfHeight = 0;
             foreach (var o in topFirst)
             {
                 double center = o.rect.Y + o.rect.Height / 2.0;
                 if (rows.Count == 0 || rowCenter - center > rowHalfHeight)
                 {
-                    rows.Add(new List<(RgbaImage image, PixelRect rect)>());
+                    rows.Add(new List<(RgbaImage image, PixelRect rect, int index)>());
                     rowCenter = center;
                     rowHalfHeight = o.rect.Height / 2.0;
                 }

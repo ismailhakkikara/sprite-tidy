@@ -18,17 +18,27 @@ namespace IsmailHakkiKara.SpriteTidy
         const int PickerId = 0x5717;
         const int MinSize = 2;
         const int MaxSize = 4096;
+        const int MaxTolerance = 150;
+        const int MaxGridCells = 256;
         const string DontAskBeforeOverwrite = "IsmailHakkiKara.SpriteTidy.DontAskBeforeOverwrite";
         static readonly Color PivotColor = new Color(1f, 0.25f, 0.25f);
         static readonly Color CellColor = new Color(1f, 1f, 1f, 0.35f);
         static readonly Color ShownColor = new Color(0.25f, 0.6f, 1f);
 
         [SerializeField] List<Texture2D> images = new List<Texture2D>();
+
+        // What is set for each image on its own, in the same order as the images.
+        [SerializeField] List<ImageOptions> options = new List<ImageOptions>();
+
         [SerializeField] int shown;
         [SerializeField] FixSettings settings = new FixSettings();
 
-        // The slow clean-up step, done once for each image.
-        readonly Dictionary<Texture2D, CleanImage> cleaned = new Dictionary<Texture2D, CleanImage>();
+        // The slow clean-up step, done once for each image and tolerance, with the grid its frames seem to sit in.
+        readonly Dictionary<Texture2D, (int tolerance, CleanImage clean, (int columns, int rows) grid)> cleaned =
+            new Dictionary<Texture2D, (int tolerance, CleanImage clean, (int columns, int rows) grid)>();
+
+        // The cleaned-up images split by a grid, for the images that are.
+        readonly Dictionary<Texture2D, (int columns, int rows, CleanImage frames)> framed = new Dictionary<Texture2D, (int columns, int rows, CleanImage frames)>();
 
         // The image whose result is shown.
         CleanImage clean;
@@ -40,12 +50,30 @@ namespace IsmailHakkiKara.SpriteTidy
         Texture2D checker;
         GUIStyle removeStyle;
         GUIStyle hintStyle;
+        GUIStyle holesStyle;
 
         // The result is shown to the right of the settings, or below them when that shows it bigger.
         bool resultBelow;
 
         // Height of the settings, measured on the last repaint.
         float settingsHeight = 260f;
+
+        /// <summary>The settings each image has on its own.</summary>
+        [Serializable]
+        sealed class ImageOptions
+        {
+            // The background tolerance, or -1 until it is worked out, when the image is first cleaned up.
+            public int Tolerance = -1;
+
+            // Split by a grid instead of by objects, and its columns and rows, 0 until they are worked out.
+            public bool Grid;
+            public int Columns;
+            public int Rows;
+
+            // The objects whose holes are cleared, and which objects there were when they were chosen.
+            public List<int> Holes = new List<int>();
+            public string HolesFor;
+        }
 
         [MenuItem("Window/Sprite Tidy")]
         public static SpriteTidyWindow Open()
@@ -73,6 +101,7 @@ namespace IsmailHakkiKara.SpriteTidy
         public void SetImages(IEnumerable<Texture2D> textures)
         {
             images.Clear();
+            options.Clear();
             AddImages(textures);
         }
 
@@ -82,12 +111,14 @@ namespace IsmailHakkiKara.SpriteTidy
             var added = textures.Where(t => t != null && !images.Contains(t)).Distinct().ToList();
             if (added.Count > 0) shown = images.Count;
             images.AddRange(added);
+            options.AddRange(added.Select(_ => new ImageOptions()));
             Refresh();
         }
 
         void RemoveImage(int index)
         {
             images.RemoveAt(index);
+            options.RemoveAt(index);
             if (shown > index) shown--;
             Refresh();
         }
@@ -159,14 +190,17 @@ namespace IsmailHakkiKara.SpriteTidy
         {
             EditorGUILayout.Space();
             DrawImages(width);
+            if (DrawTolerance()) Refresh();
 
             EditorGUI.BeginChangeCheck();
             settings.Mode = (ImageMode)Choice("Mode",
                 "Single: the picture shows one object.\nMultiple: it shows several objects, like a sprite sheet.",
                 (int)settings.Mode, "Single", "Multiple");
 
+            bool split = false;
             if (settings.Mode == ImageMode.Multiple)
             {
+                split = DrawSplit();
                 settings.Output = (OutputType)Choice("Output",
                     "Sheet: one texture, objects in a grid of equal cells. For animations: frames are lined up, so they don't move.\n" +
                     "Separate: one file for each object. To pack them for performance, add them to a Unity Sprite Atlas.",
@@ -190,6 +224,7 @@ namespace IsmailHakkiKara.SpriteTidy
             settings.Pivot = PivotGrid(settings.Pivot);
             bool changed = EditorGUI.EndChangeCheck();
             if (fit) FitSize();
+            else if (split) Refresh();
             else if (changed) Arrange();
 
             EditorGUILayout.Space();
@@ -211,6 +246,86 @@ namespace IsmailHakkiKara.SpriteTidy
             }
 
             if (Event.current.type == EventType.Repaint) settingsHeight = GUILayoutUtility.GetLastRect().yMax;
+        }
+
+        /// <summary>Draws the background tolerance of the shown image. Returns true when it was changed.</summary>
+        bool DrawTolerance()
+        {
+            bool canChange = clean != null && clean.Background != BackgroundType.Transparent;
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(!canChange))
+            {
+                EditorGUILayout.PrefixLabel(new GUIContent("Tolerance",
+                    "How far a color may be from the background color and still be removed. Worked out for each image " +
+                    "when it is added: higher for textured backgrounds like old paper. Raise it when bits of the " +
+                    "background are left, lower it when edges of the objects disappear.\n" +
+                    "With several images, each one has its own; this is the one of the image whose result is shown."));
+                int current = canChange ? options[shown].Tolerance : BackgroundRemover.DefaultTolerance;
+                int typed = Mathf.Clamp(EditorGUILayout.DelayedIntField(current, GUILayout.MinWidth(38)), 0, MaxTolerance);
+                bool auto = GUILayout.Button(new GUIContent("Auto", "Back to the tolerance worked out for this image."),
+                    EditorStyles.miniButton, GUILayout.Width(40));
+                if (!canChange) return false;
+
+                if (auto)
+                {
+                    // A field that is being edited would keep showing its old number.
+                    GUI.FocusControl(null);
+                    options[shown].Tolerance = -1;
+                    return true;
+                }
+
+                if (typed == current) return false;
+                options[shown].Tolerance = typed;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Draws how the shown image is split into sprites: by objects, or by a grid and its columns and rows.
+        /// Returns true when it was changed.
+        /// </summary>
+        bool DrawSplit()
+        {
+            var imageOptions = clean != null ? options[shown] : null;
+            using (new EditorGUI.DisabledScope(imageOptions == null))
+            {
+                bool grid = Choice("Split by",
+                    "How the picture is split into sprites.\n" +
+                    "Objects: each separate object is one sprite. For icons and other things that stand apart.\n" +
+                    "Grid: the picture is split into equal cells, and everything in a cell is one sprite, also a shadow " +
+                    "or sparks that don't touch the rest. For sprite sheets whose frames sit in a grid.\n" +
+                    "With several images, each one has its own; this is the one of the image whose result is shown.",
+                    imageOptions != null && imageOptions.Grid ? 1 : 0, "Objects", "Grid") == 1;
+                if (imageOptions == null) return false;
+                if (grid != imageOptions.Grid)
+                {
+                    imageOptions.Grid = grid;
+                    return true;
+                }
+
+                if (!grid) return false;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.PrefixLabel(new GUIContent("Grid",
+                        "Columns × rows of the grid the frames sit in. Worked out from the gaps between the frames. " +
+                        "Change it when a frame is split in two, or two frames are joined."));
+                    int columns = Mathf.Clamp(EditorGUILayout.DelayedIntField(imageOptions.Columns, GUILayout.MinWidth(38)), 1, MaxGridCells);
+                    GUILayout.Label("×", GUILayout.ExpandWidth(false));
+                    int rows = Mathf.Clamp(EditorGUILayout.DelayedIntField(imageOptions.Rows, GUILayout.MinWidth(38)), 1, MaxGridCells);
+                    if (GUILayout.Button(new GUIContent("Auto", "Back to the grid worked out for this image."), EditorStyles.miniButton, GUILayout.Width(40)))
+                    {
+                        // A field that is being edited would keep showing its old number.
+                        GUI.FocusControl(null);
+                        imageOptions.Columns = imageOptions.Rows = 0;
+                        return true;
+                    }
+
+                    if (columns == imageOptions.Columns && rows == imageOptions.Rows) return false;
+                    imageOptions.Columns = columns;
+                    imageOptions.Rows = rows;
+                    return true;
+                }
+            }
         }
 
         /// <summary>Draws the width and height of the sprites. Returns true when Fit was pressed.</summary>
@@ -384,9 +499,39 @@ namespace IsmailHakkiKara.SpriteTidy
 
             area = new Rect(area.x + Gap / 2f, area.y + Gap / 2f, area.width - Gap, area.height - Gap);
             string label = images.Count > 1 ? "Result: " + FileName(ShownImage) : "Result";
+            DrawAllHolesButton(new Rect(area.x, area.y, area.width, 16f));
             if (previews.Count == 1) DrawImage(area, label, previews[0], result[0].Sprites);
             else if (previews.Count > 1) DrawGrid(area, label);
         }
+
+        /// <summary>
+        /// The button above the result that clears the holes of all objects at once; it stays pressed while they all
+        /// are, and pressed again keeps them all. Only with several objects: with one, its own button does the same.
+        /// </summary>
+        void DrawAllHolesButton(Rect header)
+        {
+            if (clean == null || clean.Background == BackgroundType.Transparent || clean.Parts.Count < 2 || settings.Mode == ImageMode.Single) return;
+
+            var holes = options[shown].Holes;
+            bool all = holes.Count == clean.Parts.Count;
+            var content = new GUIContent(all ? "All holes cleared" : "Clear all holes", all
+                ? "The background that showed through holes in the objects is removed in all of them. Press again to keep it in all of them."
+                : "Remove the background that shows through holes in all objects, like the inside of a handle or the middle of a ring.");
+            float width = HolesStyle.CalcSize(content).x;
+            if (GUI.Toggle(new Rect(header.xMax - width, header.y, width, 16f), all, content, HolesStyle) == all) return;
+
+            holes.Clear();
+            if (!all) holes.AddRange(Enumerable.Range(0, clean.Parts.Count));
+
+            // The previews are made again, so the rest of this frame can't draw them.
+            Refresh();
+            GUIUtility.ExitGUI();
+        }
+
+        GUIStyle HolesStyle => holesStyle = holesStyle ?? new GUIStyle(EditorStyles.miniButton)
+        {
+            padding = new RectOffset(5, 5, 0, 0), margin = new RectOffset(), fixedHeight = 16f, alignment = TextAnchor.MiddleCenter,
+        };
 
         /// <summary>Several separate files: one small preview each.</summary>
         void DrawGrid(Rect area, string label)
@@ -404,7 +549,7 @@ namespace IsmailHakkiKara.SpriteTidy
             for (int i = 0; i < previews.Count; i++)
             {
                 var rect = new Rect(area.x + i % columns * cell, area.y + i / columns * cell, cell - 4f, cell - 4f);
-                DrawFitted(rect, previews[i], result[i].Sprites);
+                DrawFitted(rect, previews[i], result[i].Sprites, i);
             }
         }
 
@@ -412,11 +557,14 @@ namespace IsmailHakkiKara.SpriteTidy
         {
             GUI.Label(new Rect(area.x, area.y, area.width, 16f), label, EditorStyles.miniLabel);
             area.yMin += 18f;
-            DrawFitted(area, texture, sprites);
+            DrawFitted(area, texture, sprites, 0);
         }
 
-        /// <summary>Draws a texture over a checkerboard, with the sprite outlines and pivots marked.</summary>
-        void DrawFitted(Rect area, Texture texture, IReadOnlyList<SpriteArea> sprites)
+        /// <summary>
+        /// Draws a texture over a checkerboard, with the sprite outlines and pivots marked and a Clear holes button on
+        /// each sprite. The sprites show the objects from <paramref name="firstPart"/> on.
+        /// </summary>
+        void DrawFitted(Rect area, Texture texture, IReadOnlyList<SpriteArea> sprites, int firstPart)
         {
             float scale = Mathf.Min(area.width / texture.width, area.height / texture.height);
             var rect = new Rect(0, 0, texture.width * scale, texture.height * scale) { center = area.center };
@@ -424,15 +572,58 @@ namespace IsmailHakkiKara.SpriteTidy
             GUI.DrawTexture(rect, texture, ScaleMode.StretchToFill, true);
             if (sprites == null) return;
 
-            foreach (var sprite in sprites)
+            for (int i = 0; i < sprites.Count; i++)
             {
                 // Texture y counts from the bottom; GUI y counts from the top.
+                var sprite = sprites[i];
                 var r = sprite.Rect;
                 var outline = new Rect(rect.x + r.X * scale, rect.yMax - r.YMax * scale, r.Width * scale, r.Height * scale);
                 if (sprites.Count > 1) DrawOutline(outline, CellColor);
                 var pivot = new Vector2(outline.x + sprite.PivotX * outline.width, outline.yMax - sprite.PivotY * outline.height);
                 EditorGUI.DrawRect(new Rect(pivot.x - 2f, pivot.y - 2f, 5f, 5f), PivotColor);
+                DrawHolesButton(outline, firstPart + i);
             }
+        }
+
+        /// <summary>
+        /// The button in the corner of an object's sprite that clears its holes; it stays pressed while they are
+        /// cleared. In Single mode there is one sprite for all objects, so its button is for all of them.
+        /// </summary>
+        void DrawHolesButton(Rect sprite, int part)
+        {
+            // Without a background there is nothing to clear.
+            if (clean == null || clean.Background == BackgroundType.Transparent || clean.Parts.Count == 0) return;
+
+            var holes = options[shown].Holes;
+            bool single = settings.Mode == ImageMode.Single;
+            bool ticked = single ? holes.Count == clean.Parts.Count : holes.Contains(part);
+
+            var content = new GUIContent(ticked ? "Holes cleared" : "Clear holes", ticked
+                ? "The background that showed through holes in this object, like the inside of a handle, is removed. Press again to keep it."
+                : "Remove the background that shows through holes in this object, like the inside of a handle or the middle of a ring.");
+
+            // In a small cell, a shorter label; the pressed look still shows whether it is on.
+            if (HolesStyle.CalcSize(content).x > sprite.width - 6f) content.text = "Holes";
+            var button = new Rect(sprite.x + 3f, sprite.y + 3f, HolesStyle.CalcSize(content).x, 16f);
+            if (GUI.Toggle(button, ticked, content, HolesStyle) == ticked) return;
+
+            if (single)
+            {
+                holes.Clear();
+                if (!ticked) holes.AddRange(Enumerable.Range(0, clean.Parts.Count));
+            }
+            else if (ticked)
+            {
+                holes.Remove(part);
+            }
+            else
+            {
+                holes.Add(part);
+            }
+
+            // The previews are made again, so the rest of this frame can't draw them.
+            Refresh();
+            GUIUtility.ExitGUI();
         }
 
         static void DrawOutline(Rect r, Color color, float width = 1f)
@@ -449,19 +640,70 @@ namespace IsmailHakkiKara.SpriteTidy
 
         static bool InAssets(Object asset) => AssetDatabase.GetAssetPath(asset).StartsWith("Assets/", StringComparison.Ordinal);
 
-        /// <summary>The slow clean-up step, done once for each image. Throws when the image can't be read.</summary>
-        CleanImage CleanOf(Texture2D image)
+        /// <summary>
+        /// The image cleaned up, split by a grid if it is, with the holes of the ticked objects cleared. The slow part
+        /// is done once for each image and tolerance; the first time, it works out the image's tolerance, and the
+        /// first time it is split by a grid, its columns and rows. Throws when the image can't be read.
+        /// </summary>
+        CleanImage CleanOf(int index)
         {
-            if (!cleaned.TryGetValue(image, out var found))
-                cleaned[image] = found = SpriteFixer.Clean(SpriteTidyIO.Load(AssetDatabase.GetAssetPath(image)));
-            return found;
+            var image = images[index];
+            var imageOptions = options[index];
+            if (!cleaned.TryGetValue(image, out var found) || found.tolerance != imageOptions.Tolerance)
+            {
+                var source = SpriteTidyIO.Load(AssetDatabase.GetAssetPath(image));
+                if (imageOptions.Tolerance < 0) imageOptions.Tolerance = BackgroundRemover.AutoTolerance(source);
+                var objects = SpriteFixer.Clean(source, imageOptions.Tolerance);
+                found = (imageOptions.Tolerance, objects, SpriteFixer.GuessGrid(objects));
+                cleaned[image] = found;
+                framed.Remove(image);
+            }
+
+            var parts = found.clean;
+            string holesFor = $"{parts.Parts.Count} objects";
+            if (imageOptions.Grid)
+            {
+                if (imageOptions.Columns < 1 || imageOptions.Rows < 1) (imageOptions.Columns, imageOptions.Rows) = found.grid;
+                if (!framed.TryGetValue(image, out var frames) || frames.columns != imageOptions.Columns || frames.rows != imageOptions.Rows)
+                {
+                    frames = (imageOptions.Columns, imageOptions.Rows, SpriteFixer.SplitGrid(found.clean, imageOptions.Columns, imageOptions.Rows));
+                    framed[image] = frames;
+                }
+
+                parts = frames.frames;
+                holesFor = $"{parts.Parts.Count} frames in {imageOptions.Columns} × {imageOptions.Rows}";
+            }
+
+            // Clear holes is kept by object number, so it no longer fits when other objects are found.
+            if (imageOptions.HolesFor != holesFor)
+            {
+                imageOptions.Holes.Clear();
+                imageOptions.HolesFor = holesFor;
+            }
+
+            return SpriteFixer.ClearHoles(parts, imageOptions.Holes);
         }
 
         /// <summary>Cleans up the shown image if that wasn't done yet, then lays out its result.</summary>
         void Refresh()
         {
-            images.RemoveAll(i => i == null);
-            foreach (var gone in cleaned.Keys.Where(k => !images.Contains(k)).ToList()) cleaned.Remove(gone);
+            // A window saved by an older version has no options yet.
+            while (options.Count < images.Count) options.Add(new ImageOptions());
+            if (options.Count > images.Count) options.RemoveRange(images.Count, options.Count - images.Count);
+
+            // Images may have been deleted.
+            for (int i = images.Count - 1; i >= 0; i--)
+            {
+                if (images[i] != null) continue;
+                images.RemoveAt(i);
+                options.RemoveAt(i);
+            }
+
+            foreach (var gone in cleaned.Keys.Where(k => !images.Contains(k)).ToList())
+            {
+                cleaned.Remove(gone);
+                framed.Remove(gone);
+            }
             shown = Mathf.Clamp(shown, 0, Mathf.Max(0, images.Count - 1));
 
             clean = null;
@@ -470,7 +712,7 @@ namespace IsmailHakkiKara.SpriteTidy
             {
                 try
                 {
-                    clean = CleanOf(ShownImage);
+                    clean = CleanOf(shown);
                 }
                 catch (Exception e)
                 {
@@ -503,7 +745,7 @@ namespace IsmailHakkiKara.SpriteTidy
                     if (images.Count > 1) EditorUtility.DisplayProgressBar("Sprite Tidy", FileName(images[i]), (float)i / images.Count);
                     try
                     {
-                        readable.Add(CleanOf(images[i]));
+                        readable.Add(CleanOf(i));
                     }
                     catch (Exception e)
                     {
@@ -536,12 +778,14 @@ namespace IsmailHakkiKara.SpriteTidy
             int count = clean.Parts.Count;
             if (count == 0) return name == null ? "No objects found in this image." : $"No objects found in {name}.";
 
+            var imageOptions = options[shown];
             string background = clean.Background == BackgroundType.Solid ? "a plain"
                 : clean.Background == BackgroundType.Checkerboard ? "a checkerboard"
                 : "a transparent";
+            string thing = imageOptions.Grid ? "frame" : "object";
             string found = name == null
-                ? $"Found {Count(count, "object")} on {background} background."
-                : $"Found {Count(count, "object")} in {name}, on {background} background.";
+                ? $"Found {Count(count, thing)} on {background} background."
+                : $"Found {Count(count, thing)} in {name}, on {background} background.";
 
             string size = $"{settings.Width} × {settings.Height}";
             string makes;
@@ -553,6 +797,19 @@ namespace IsmailHakkiKara.SpriteTidy
                 makes = $"Makes {Count(count, "sprite")} of {size} in a {result[0].Image.Width / settings.Width} × {result[0].Image.Height / settings.Height} grid.";
 
             var lines = new List<string> { found, makes };
+            if (settings.Mode == ImageMode.Multiple && cleaned.TryGetValue(image, out var objects))
+            {
+                var (columns, rows) = objects.grid;
+                if (imageOptions.Grid && columns * rows == 1 && imageOptions.Columns * imageOptions.Rows == 1)
+                    lines.Add("No grid of equal cells was found in this image. Set its columns and rows, or split it by Objects.");
+                else if (!imageOptions.Grid && columns > 1 && objects.clean.Parts.Count > columns * rows)
+                    lines.Add("Some frames seem to be in pieces, like a character and its shadow. To keep every frame whole, choose Split by Grid.");
+            }
+
+            if (clean.Background != BackgroundType.Transparent && imageOptions.Holes.Count == 0)
+                lines.Add(settings.Mode == ImageMode.Multiple && count > 1
+                    ? "To clear holes, like the inside of a handle, press Clear holes on the object, or Clear all holes above the result."
+                    : "To clear holes, like the inside of a handle, press Clear holes on the object.");
             if (!InAssets(image)) lines.Add("The image must be in the Assets folder to save next to it.");
             else if (WhyNoOverwrite() is string noOverwrite) lines.Add(noOverwrite);
             return string.Join("\n", lines);
@@ -622,7 +879,7 @@ namespace IsmailHakkiKara.SpriteTidy
                 for (int i = 0; i < images.Count; i++)
                 {
                     if (images.Count > 1) EditorUtility.DisplayProgressBar("Sprite Tidy", FileName(images[i]), (float)i / images.Count);
-                    string problem = SaveImage(images[i], overwrite, written);
+                    string problem = SaveImage(i, overwrite, written);
                     if (problem != null) skipped.Add($"{FileName(images[i])}: {problem}.");
                 }
             }
@@ -643,14 +900,15 @@ namespace IsmailHakkiKara.SpriteTidy
         }
 
         /// <summary>Fixes one image and saves it. Returns why it was skipped, or null when it was saved.</summary>
-        string SaveImage(Texture2D image, bool overwrite, List<string> written)
+        string SaveImage(int index, bool overwrite, List<string> written)
         {
+            var image = images[index];
             if (!InAssets(image)) return "it is not in the Assets folder";
 
             CleanImage cleanImage;
             try
             {
-                cleanImage = CleanOf(image);
+                cleanImage = CleanOf(index);
             }
             catch (Exception e)
             {
@@ -664,7 +922,12 @@ namespace IsmailHakkiKara.SpriteTidy
             if (overwrite)
             {
                 SpriteTidySaver.Overwrite(path, outputs[0]);
+
+                // The image has no background now: its tolerance is worked out again, and it has no holes to clear.
+                // A sheet is still split by a grid, but its cells are new.
                 cleaned.Remove(image);
+                framed.Remove(image);
+                options[index] = new ImageOptions { Grid = options[index].Grid };
                 written.Add(path);
             }
             else

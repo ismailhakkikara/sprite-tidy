@@ -26,7 +26,7 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
 
         static (int width, int height) FitSize(FixSettings settings, params RgbaImage[] images)
         {
-            return SpriteFixer.FitSize(images.Select(SpriteFixer.Clean), settings);
+            return SpriteFixer.FitSize(images.Select(image => SpriteFixer.Clean(image)), settings);
         }
 
         /// <summary>The middle of the widest row of solid pixels in each cell of a sheet, and that row.</summary>

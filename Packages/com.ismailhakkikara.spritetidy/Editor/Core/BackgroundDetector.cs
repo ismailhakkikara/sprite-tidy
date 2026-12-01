@@ -42,7 +42,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         /// <param name="colors">The background colors: none, one, or the two checkerboard colors.</param>
         public static BackgroundType Detect(RgbaImage image, out Rgba32[] colors)
         {
-            int tolerance = BackgroundRemover.Tolerance;
+            int tolerance = BackgroundRemover.DefaultTolerance;
             var ring = SampleRing(image);
             var opaque = new List<Rgba32>(ring.Count);
             foreach (var p in ring)
@@ -72,7 +72,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         }
 
         /// <summary>The pixels of a rectangle just inside the image border, in order around the image.</summary>
-        static List<Rgba32> SampleRing(RgbaImage image)
+        internal static List<Rgba32> SampleRing(RgbaImage image)
         {
             int w = image.Width, h = image.Height;
             int inset = Math.Max(0, Math.Min(RingInset, (Math.Min(w, h) - 1) / 2));

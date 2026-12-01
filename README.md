@@ -23,8 +23,10 @@ Open **Window → Sprite Tidy**, or select one or more images in the Project win
 
 | Setting | What it does |
 |---|---|
-| **Images** | The pictures to fix. Drag them into the window, or press **+** to pick one. Click a picture to see its result. All of them are fixed with the same settings. |
+| **Images** | The pictures to fix. Drag them into the window, or press **+** to pick one. Click a picture to see its result. All of them are fixed with the same settings, except Tolerance and Split by, which each one has its own of. |
+| **Tolerance** | How far a color may be from the background color and still be removed. Worked out for each image when it is added: 40 for plain colors and checkerboards, up to 50 for textured backgrounds like old paper. Raise it when bits of the background are left, lower it when edges of the objects disappear. **Auto** goes back to the worked-out value. |
 | **Mode** | **Single**: the picture shows one object. **Multiple**: it shows several, like a sprite sheet. |
+| **Split by** | Only for Multiple. **Objects**: each separate object is one sprite; good for icons. **Grid**: for sprite sheets whose frames sit in a grid of equal cells. Everything in a cell is one sprite, also pieces that don't touch the rest, like the shadow under a jumping character or the sparks of an explosion. The columns × rows of the grid are worked out from the gaps between the frames; change them when a frame is split in two or two frames are joined. **Auto** goes back to the worked-out grid. |
 | **Output** | Only for Multiple. **Sheet**: one texture with the objects in a grid of equal cells, in the same rows as the source. Made for animations: the frames are lined up, so they don't move from one frame to the next. **Separate**: one file for each object; good for icons. To pack separate sprites into one texture for performance, add them to a Unity [Sprite Atlas](https://docs.unity3d.com/Manual/sprite/atlas/atlas-landing.html). |
 | **Line up** | Only for Sheet: which part of every frame stays in the same place. **Bottom**: the base, for things that stand on the ground. **Center**: the middle, for things that spin or grow from their middle. **Top**: the top, when effects appear below the object. |
 | **Size** | Width and height of each sprite, in pixels. 512 × 512 by default. Sprites don't have to be square: a line can be 512 × 36. **Fit** keeps the longer side and shrinks the other until only the margin is left around the objects. With several images, the size fits all of them. |
@@ -32,7 +34,15 @@ Open **Window → Sprite Tidy**, or select one or more images in the Project win
 | **Pivot** | Where the object sits inside its sprite; the sprite pivot is set to the same point. **Bottom** makes objects stand on the bottom edge, centered on their base. In a Sheet, the whole animation is placed this way. |
 
 The result is shown to the right of the settings, or below the buttons when the window is tall and narrow,
-with the pivot of each sprite marked in red. Then save it with one of the two buttons:
+with the pivot of each sprite marked in red.
+
+Background that shows through a hole in an object, like the inside of a handle or the middle of a ring, is removed
+when it is a checkerboard. On plain and textured backgrounds a closed area of the background color may be part of the
+art, so it is kept. To remove it anyway, press **Clear holes** in the corner of the object in the result; it stays
+pressed and reads **Holes cleared**. **Clear all holes**, above the result, does the same for all objects at once.
+Closed areas inside the object that have the background's color are removed, and lighter or darker parts of the
+object, like highlights, stay. Each image remembers which objects have their holes cleared, until a new tolerance or
+grid finds other objects. Then save it with one of the two buttons:
 
 - **Save as New** saves the result next to the image, with `_fixed` added to the name (`chest_fixed.png`, or
   `chest_fixed_01.png`, `chest_fixed_02.png`, … for Separate). The image itself doesn't change. Saving again
@@ -49,9 +59,12 @@ them keeps working. (If the Mode changes from Single to Multiple or back, the ol
 1. **The background is removed.** Sprite Tidy finds out whether the image is already transparent, has a plain
    background, or has a fake checkerboard (light or dark, even when its two colors are nearly the same). Holes that show
    the checkerboard, like the middle of a ring, are removed too, and soft edges are un-blended so no white or dark halo is left.
+   So is the lighter background generators draw in narrow gaps of an object, like between a plume and a helmet, and
+   specks of the background left just beyond the tolerance.
 2. **Alpha is cleaned up.** Nearly opaque pixels become fully opaque; haze you can hardly see is removed.
 3. **Objects are found.** Each separate object is found in reading order. Loose bits like sparkles join the object they
    belong to, faint glows go to the nearest object, and stray specks are dropped. In Single mode everything stays one object.
+   With Split by Grid, everything in a cell of the grid is one frame, and the rows of the grid are kept.
 4. **Objects are scaled and placed.** All objects share one scale, so none grows or shrinks against the others. In a
    Sheet, the frames are first lined up (with Bottom, on the middle of the lowest part of each frame, the same height
    for every frame); then the whole animation is scaled to fit and placed at the pivot. So a chest stays in place even
@@ -94,6 +107,11 @@ var settings = new FixSettings { Mode = ImageMode.Multiple, Output = OutputType.
 var images = SpriteFixer.Fix(SpriteTidyIO.Load("Assets/Art/chest.png"), settings);
 SpriteTidySaver.Save("Assets/Art/chest.png", images);
 ```
+
+`Fix` and `SpriteFixer.Clean` choose the tolerance with `BackgroundRemover.AutoTolerance`. To set it yourself, clean
+up first with `SpriteFixer.Clean(source, tolerance)` and lay out with `SpriteFixer.Arrange(clean, settings)`. To split
+a sheet by a grid, put `SpriteFixer.SplitGrid(clean, columns, rows)` in between; `SpriteFixer.GuessGrid(clean)` works
+out the columns and rows.
 
 ## Development
 

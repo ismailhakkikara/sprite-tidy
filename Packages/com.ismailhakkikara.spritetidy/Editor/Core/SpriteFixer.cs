@@ -76,10 +76,19 @@ namespace IsmailHakkiKara.SpriteTidy.Core
     public sealed class CleanImage
     {
         public CleanImage(BackgroundType background, RgbaImage image, IReadOnlyList<ImagePart> parts)
+            : this(background, image, parts, Array.Empty<Rgba32>(), default, BackgroundRemover.DefaultTolerance)
+        {
+        }
+
+        public CleanImage(BackgroundType background, RgbaImage image, IReadOnlyList<ImagePart> parts,
+            IReadOnlyList<Rgba32> backgroundColors, Rgba32 backgroundAverage, int tolerance)
         {
             Background = background;
             Image = image;
             Parts = parts;
+            BackgroundColors = backgroundColors;
+            BackgroundAverage = backgroundAverage;
+            Tolerance = tolerance;
         }
 
         public BackgroundType Background { get; }
@@ -87,6 +96,15 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         public RgbaImage Image { get; }
 
         public IReadOnlyList<ImagePart> Parts { get; }
+
+        /// <summary>The colors of the background: none when it was transparent, one plain color, or two checkerboard colors.</summary>
+        public IReadOnlyList<Rgba32> BackgroundColors { get; }
+
+        /// <summary>The average color of the pixels that were removed as background.</summary>
+        public Rgba32 BackgroundAverage { get; }
+
+        /// <summary>The tolerance the background was removed with.</summary>
+        public int Tolerance { get; }
     }
 
     /// <summary>One sprite inside an output image: its rectangle, and its pivot from 0 to 1 inside that rectangle.</summary>
@@ -128,13 +146,74 @@ namespace IsmailHakkiKara.SpriteTidy.Core
     {
         public static IReadOnlyList<OutputImage> Fix(RgbaImage source, FixSettings settings) => Arrange(Clean(source), settings);
 
-        public static CleanImage Clean(RgbaImage source)
+        /// <summary>
+        /// Removes the background, cleans up alpha and finds the objects. The background is removed with the tolerance
+        /// <see cref="BackgroundRemover.AutoTolerance"/> chooses for the image.
+        /// </summary>
+        public static CleanImage Clean(RgbaImage source) => Clean(source, BackgroundRemover.AutoTolerance(source));
+
+        /// <summary>Removes the background, cleans up alpha and finds the objects.</summary>
+        /// <param name="tolerance">How far (RGB distance) a pixel's color may be from a background color and still count as background.</param>
+        public static CleanImage Clean(RgbaImage source, int tolerance)
         {
             var image = source.Clone();
-            var background = BackgroundRemover.Remove(image);
+            var background = BackgroundRemover.Remove(image, tolerance, out var colors, out var average);
             AlphaCleanup.Apply(image);
-            return new CleanImage(background, image, ObjectFinder.Find(image));
+            return new CleanImage(background, image, ObjectFinder.Find(image), colors, average, tolerance);
         }
+
+        /// <summary>
+        /// Removes the background that shows through holes in some of the objects, like the inside of a handle or the
+        /// middle of a ring: closed areas inside the object that have the background's color. <see cref="Clean"/>
+        /// already removes holes that show a checkerboard. On plain and textured backgrounds a closed area of the
+        /// background color may be part of the art, so this is only done for the objects asked for.
+        /// </summary>
+        /// <param name="parts">The objects whose holes are cleared, as indexes into <see cref="CleanImage.Parts"/>.</param>
+        public static CleanImage ClearHoles(CleanImage clean, IEnumerable<int> parts)
+        {
+            var chosen = new HashSet<int>(parts);
+            if (clean.BackgroundColors.Count == 0 || !chosen.Any(i => i >= 0 && i < clean.Parts.Count)) return clean;
+
+            var colors = clean.BackgroundColors.ToArray();
+            var image = clean.Image.Clone();
+            var cleared = new List<ImagePart>(clean.Parts.Count);
+            for (int i = 0; i < clean.Parts.Count; i++)
+            {
+                var part = clean.Parts[i];
+                var holeless = chosen.Contains(i) ? BackgroundRemover.ClearHoles(part.Image, colors, clean.BackgroundAverage, clean.Tolerance) : part.Image;
+                if (holeless == part.Image)
+                {
+                    cleared.Add(part);
+                    continue;
+                }
+
+                // Copy only the changed pixels: the bounds of objects can overlap.
+                for (int y = 0; y < holeless.Height; y++)
+                for (int x = 0; x < holeless.Width; x++)
+                    if (holeless[x, y] != part.Image[x, y]) image[part.SourceRect.X + x, part.SourceRect.Y + y] = holeless[x, y];
+                cleared.Add(new ImagePart(holeless, part.SourceRect, part.Row));
+            }
+
+            return new CleanImage(clean.Background, image, cleared, colors, clean.BackgroundAverage, clean.Tolerance);
+        }
+
+        /// <summary>
+        /// For a sprite sheet whose frames sit in a grid of equal cells: makes each cell one frame, with everything
+        /// in it, so loose pieces like a shadow under a jumping character or the sparks of an explosion stay with
+        /// their frame instead of becoming objects of their own. See <see cref="ObjectFinder.FindFrames"/>.
+        /// </summary>
+        /// <returns>The image with the frames as its <see cref="CleanImage.Parts"/>.</returns>
+        public static CleanImage SplitGrid(CleanImage clean, int columns, int rows)
+        {
+            var frames = ObjectFinder.FindFrames(clean.Image, columns, rows);
+            return new CleanImage(clean.Background, clean.Image, frames, clean.BackgroundColors, clean.BackgroundAverage, clean.Tolerance);
+        }
+
+        /// <summary>
+        /// Works out the columns and rows of the grid the frames of a sprite sheet sit in, from the empty gaps between
+        /// them. 1 × 1 when they don't sit in a grid of equal cells.
+        /// </summary>
+        public static (int columns, int rows) GuessGrid(CleanImage clean) => FrameGrid.Guess(clean.Image, clean.Parts);
 
         public static IReadOnlyList<OutputImage> Arrange(CleanImage clean, FixSettings settings)
         {
@@ -172,34 +251,15 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         static List<ImagePart> PartsOf(CleanImage clean, FixSettings settings)
         {
             var parts = clean.Parts.ToList();
-            return parts.Count > 0 && settings.Mode == ImageMode.Single ? new List<ImagePart> { Combine(parts) } : parts;
+
+            // An image that shows a single object: all objects back into one.
+            return parts.Count > 0 && settings.Mode == ImageMode.Single ? new List<ImagePart> { ImagePart.Combine(parts, 0) } : parts;
         }
 
         static SpriteLayout LayoutOf(List<ImagePart> parts, FixSettings settings)
         {
             int margin = Math.Max(0, Math.Min(settings.Margin, Math.Min(settings.Width, settings.Height) / 2 - 1));
             return new SpriteLayout(parts, settings.Width, settings.Height, margin, settings.Pivot, IsSheet(settings) ? settings.LineUp : (LineUp?)null);
-        }
-
-        /// <summary>Puts all objects back into one, for an image that shows a single object.</summary>
-        static ImagePart Combine(List<ImagePart> parts)
-        {
-            if (parts.Count == 1) return parts[0];
-
-            var bounds = parts.Aggregate(PixelRect.Empty, (all, p) => all.Union(p.SourceRect));
-            var image = new RgbaImage(bounds.Width, bounds.Height);
-            foreach (var part in parts)
-            {
-                int offsetX = part.SourceRect.X - bounds.X, offsetY = part.SourceRect.Y - bounds.Y;
-                for (int y = 0; y < part.Image.Height; y++)
-                for (int x = 0; x < part.Image.Width; x++)
-                {
-                    var p = part.Image[x, y];
-                    if (p.A > 0) image[offsetX + x, offsetY + y] = p;
-                }
-            }
-
-            return new ImagePart(image, bounds, 0);
         }
     }
 }

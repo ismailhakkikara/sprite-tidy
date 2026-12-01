@@ -33,6 +33,49 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
 
         public static Rgba32 CheckerColor(int x, int y, int cell, Rgba32 a, Rgba32 b) => ((x / cell + y / cell) & 1) == 0 ? a : b;
 
+        /// <summary>
+        /// Old paper, like the backgrounds image generators paint: a beige whose brightness and warmth drift in soft
+        /// blotches, up to 20 either way.
+        /// </summary>
+        public static RgbaImage Paper(int width, int height, int seed)
+        {
+            const int cell = 16;
+            const double strength = 20;
+            var random = new Random(seed);
+            int columns = width / cell + 2, rows = height / cell + 2;
+            var light = new double[columns, rows];
+            var warm = new double[columns, rows];
+            for (int y = 0; y < rows; y++)
+            for (int x = 0; x < columns; x++)
+            {
+                light[x, y] = random.NextDouble() * 2 - 1;
+                warm[x, y] = random.NextDouble() * 2 - 1;
+            }
+
+            var image = new RgbaImage(width, height);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                double l = strength * Smooth(light, x, y), w = strength * Smooth(warm, x, y);
+                image[x, y] = new Rgba32((byte)Math.Round(215 + l + w), (byte)Math.Round(195 + l), (byte)Math.Round(175 + l - w));
+            }
+
+            return image;
+
+            // Random values on a coarse grid, blended smoothly between grid points.
+            static double Smooth(double[,] grid, int x, int y)
+            {
+                double fx = (double)x / cell, fy = (double)y / cell;
+                int x0 = (int)fx, y0 = (int)fy;
+                double tx = fx - x0, ty = fy - y0;
+                tx = tx * tx * (3 - 2 * tx);
+                ty = ty * ty * (3 - 2 * ty);
+                double bottom = grid[x0, y0] * (1 - tx) + grid[x0 + 1, y0] * tx;
+                double top = grid[x0, y0 + 1] * (1 - tx) + grid[x0 + 1, y0 + 1] * tx;
+                return bottom * (1 - ty) + top * ty;
+            }
+        }
+
         public static void FillRect(RgbaImage image, int x, int y, int width, int height, Rgba32 color)
         {
             for (int py = y; py < y + height; py++)

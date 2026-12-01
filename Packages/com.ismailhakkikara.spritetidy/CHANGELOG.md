@@ -6,6 +6,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tolerance: how far a color may be from the background color and still be removed. It used to be fixed at 40.
+  Now it is worked out for each image when it is added, so textured backgrounds like old paper are removed too
+  (up to 50), and it can be changed by hand. **Auto** goes back to the worked-out value.
+- Clear holes: a button in the corner of each object in the result. Pressed, the background that shows through holes
+  in the object, like the inside of a handle or the middle of a ring, is removed on any background; before, only holes
+  that showed a checkerboard were removed. Only closed areas with nearly the background's average color go, so
+  highlights stay, also on silver armor that is close to the color of the paper. Off by default. **Clear all holes**,
+  above the result, presses it for all objects at once, and pressed again releases them all.
+- Split by Grid, for sprite sheets whose frames sit in a grid of equal cells: everything in a cell becomes one frame,
+  also pieces that don't touch the rest, like the shadow under a jumping character or the sparks of an explosion.
+  Before, each of them became an object of its own, so the sheet had more frames and rows than the source. The columns
+  and rows are worked out from the gaps between the frames, and can be changed; **Auto** goes back to them. When frames
+  seem to be in pieces, the window suggests it. Split by Objects works as before.
+- `BackgroundRemover.AutoTolerance`, `SpriteFixer.ClearHoles`, and `SpriteFixer.Clean` and `BackgroundRemover.Remove`
+  with a tolerance. `CleanImage` now also has the background colors, their average and the tolerance.
+- `SpriteFixer.SplitGrid`, `SpriteFixer.GuessGrid` and `ObjectFinder.FindFrames`.
+
+### Fixed
+
+- Bits of background were left in narrow gaps between parts of an object, like between a plume and a helmet or an arm
+  and the body: generators draw the background there lighter, nearly white, beyond the tolerance. Such gaps, closed
+  in by the object's outline, are removed now. So are small specks of the background left just beyond the tolerance,
+  which joined the nearest object and made it look bigger.
+
+### Changed
+
+- `SpriteFixer.Fix`, `SpriteFixer.Clean` and `BackgroundRemover.Remove` use the tolerance `AutoTolerance` chooses
+  instead of always 40. For plain colors and clean checkerboards it is still 40.
+- Because `SpriteFixer.Clean` now has two overloads, `images.Select(SpriteFixer.Clean)` no longer compiles; write
+  `images.Select(image => SpriteFixer.Clean(image))`.
+
 ## [0.4.1] - 2026-12-01
 
 ### Fixed
