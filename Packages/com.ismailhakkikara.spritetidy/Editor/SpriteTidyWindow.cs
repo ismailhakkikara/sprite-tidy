@@ -393,7 +393,12 @@ namespace IsmailHakkiKara.SpriteTidy
         {
             GUI.Label(new Rect(area.x, area.y, area.width, 16f), label, EditorStyles.miniLabel);
             area.yMin += 18f;
-            int columns = Mathf.CeilToInt(Mathf.Sqrt(previews.Count * area.width / Mathf.Max(1f, area.height)));
+
+            // In the Layout event the area is a 1 × 1 stand-in, so it is negative here. The square root of a negative
+            // number is NaN, which becomes 0 columns on Apple silicon (and a huge negative number on Intel), and the
+            // grid below then divides by zero. Nothing is drawn in Layout anyway.
+            if (area.width < 1f || area.height < 1f) return;
+            int columns = Mathf.Clamp(Mathf.CeilToInt(Mathf.Sqrt(previews.Count * area.width / area.height)), 1, previews.Count);
             int rows = Mathf.CeilToInt((float)previews.Count / columns);
             float cell = Mathf.Min(area.width / columns, area.height / rows);
             for (int i = 0; i < previews.Count; i++)

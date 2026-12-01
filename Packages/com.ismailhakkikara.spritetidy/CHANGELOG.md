@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Macs with Apple silicon, Separate with several objects logged a DivideByZeroException over and over, and the
+  results could fail to show.
+
 ## [0.4.0] - 2026-11-02
 
 ### Added
