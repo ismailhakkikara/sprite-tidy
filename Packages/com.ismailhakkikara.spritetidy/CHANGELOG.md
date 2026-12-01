@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
 ### Fixed
 
 - A speck of a few pixels left from the background, like a crease in a fake checkerboard, joined a nearby object and
@@ -117,7 +119,8 @@ First release.
   which keeps the smooth shading of generated art; saving again keeps the sprite IDs.
 - `SpriteFixer` and `SpriteTidySaver` for doing the same from code.
 
-[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.3.0...v0.4.0
