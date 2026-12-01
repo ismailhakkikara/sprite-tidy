@@ -50,6 +50,20 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
         }
 
         [Test]
+        public void DropsSpecksCloseToAnObject()
+        {
+            // A speck of a few pixels, like a crease in a fake checkerboard, in an image as big as generated ones.
+            var image = Transparent(1024, 512);
+            FillRect(image, 300, 150, 200, 200, Red);
+            FillRect(image, 510, 160, 2, 2, Gold);
+
+            var parts = ObjectFinder.Find(image);
+
+            Assert.AreEqual(1, parts.Count);
+            Assert.AreEqual(new PixelRect(300, 150, 200, 200), parts[0].SourceRect);
+        }
+
+        [Test]
         public void ObjectsJoinedOnlyByFaintGlowStaySeparate()
         {
             var image = Transparent(200, 200);

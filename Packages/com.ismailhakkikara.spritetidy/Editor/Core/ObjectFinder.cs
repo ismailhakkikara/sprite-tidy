@@ -65,8 +65,9 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         // Faint pixels this close to an object (share of the image's longer side) belong to it; farther ones are dropped.
         const double GlowReach = 0.03;
 
-        // For frames in a grid: a piece smaller than this share of the image is a speck, left from the background.
-        // Specks are 1 to 4 pixels in a 1536 × 1024 sheet; the smallest sparks of an explosion are over 30.
+        // A loose piece smaller than this share of the image is a speck left from the background, like a crease in a
+        // fake checkerboard: it is dropped, however close it is to an object. Specks are 1 to 7 pixels in generated
+        // images of 1254 × 1254 and 1536 × 1024; the smallest sparks of an explosion are over 30.
         const double SpeckShare = 0.00001;
 
         sealed class Piece
@@ -92,7 +93,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             var pieceOf = LabelSolidPixels(image.Pixels, image.Width, image.Height, queue, out var pieces);
             if (pieces.Count == 0) return WholeImage(image);
 
-            var groupOf = GroupPieces(pieces, Math.Max(image.Width, image.Height));
+            var groupOf = GroupPieces(pieces, image.Width, image.Height);
             var owner = GrowObjects(image, pieceOf, groupOf, queue, out var groups);
             return InReadingOrder(CutOut(image, owner, groups.Count));
         }
@@ -245,8 +246,10 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         /// Decides which pieces belong together. Returns, for each piece, the id of its group, or -1 when the piece is
         /// dropped as noise.
         /// </summary>
-        static int[] GroupPieces(List<Piece> pieces, int longerSide)
+        static int[] GroupPieces(List<Piece> pieces, int width, int height)
         {
+            int longerSide = Math.Max(width, height);
+            double speck = SpeckShare * width * height;
             int count = pieces.Count;
             var parent = new int[count];
             for (int i = 0; i < count; i++) parent[i] = i;
@@ -278,13 +281,18 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 }
             }
 
-            // Give each fragment to the nearest object, or drop it if nothing is close.
+            // Give each fragment to the nearest object, or drop it if nothing is close or it is a speck.
             var dropped = new bool[count];
             var groupBounds = GroupBounds(pieces, objects, Find);
             double reach = FragmentReach * longerSide;
             for (int i = 0; i < count; i++)
             {
                 if (pieces[i].Area >= fragmentArea) continue;
+                if (pieces[i].Area < speck)
+                {
+                    dropped[i] = true;
+                    continue;
+                }
 
                 int nearest = -1;
                 double nearestGap = double.MaxValue;

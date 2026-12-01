@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A speck of a few pixels left from the background, like a crease in a fake checkerboard, joined a nearby object and
+  showed as a dot in its sprite. Such specks are dropped now.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added
