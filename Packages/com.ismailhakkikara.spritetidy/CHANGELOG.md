@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-02
+
 ### Fixed
 
 - In a Sheet lined up at the Bottom or Top, a frame jumped sideways when something other than the feet reached its
@@ -125,7 +127,8 @@ First release.
   which keeps the smooth shading of generated art; saving again keeps the sprite IDs.
 - `SpriteFixer` and `SpriteTidySaver` for doing the same from code.
 
-[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.4.0...v0.4.1
