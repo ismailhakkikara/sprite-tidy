@@ -105,6 +105,12 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         public CleanImage(BackgroundType background, RgbaImage image, IReadOnlyList<ImagePart> parts,
             IReadOnlyList<Rgba32> backgroundColors, Rgba32 backgroundAverage, int tolerance)
+            : this(background, image, parts, backgroundColors, backgroundAverage, tolerance, AlphaCleanup.DefaultHaze)
+        {
+        }
+
+        public CleanImage(BackgroundType background, RgbaImage image, IReadOnlyList<ImagePart> parts,
+            IReadOnlyList<Rgba32> backgroundColors, Rgba32 backgroundAverage, int tolerance, int haze)
         {
             Background = background;
             Image = image;
@@ -112,6 +118,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             BackgroundColors = backgroundColors;
             BackgroundAverage = backgroundAverage;
             Tolerance = tolerance;
+            Haze = haze;
         }
 
         public BackgroundType Background { get; }
@@ -128,6 +135,9 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         /// <summary>The tolerance the background was removed with.</summary>
         public int Tolerance { get; }
+
+        /// <summary>The haze that was cleared: pixels with less alpha than this.</summary>
+        public int Haze { get; }
     }
 
     /// <summary>One sprite inside an output image: its rectangle, and its pivot from 0 to 1 inside that rectangle.</summary>
@@ -171,18 +181,30 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         /// <summary>
         /// Removes the background, cleans up alpha and finds the objects. The background is removed with the tolerance
-        /// <see cref="BackgroundRemover.AutoTolerance"/> chooses for the image.
+        /// <see cref="BackgroundRemover.AutoTolerance"/> chooses for the image, and the haze cleared is the one
+        /// <see cref="AlphaCleanup.AutoHaze"/> chooses.
         /// </summary>
         public static CleanImage Clean(RgbaImage source) => Clean(source, BackgroundRemover.AutoTolerance(source));
 
+        /// <summary>
+        /// Removes the background, cleans up alpha and finds the objects. The haze cleared is the one
+        /// <see cref="AlphaCleanup.AutoHaze"/> chooses.
+        /// </summary>
+        /// <param name="tolerance">How far (RGB distance) a pixel's color may be from a background color and still count as background.</param>
+        public static CleanImage Clean(RgbaImage source, int tolerance) => CleanWith(source, tolerance, null);
+
         /// <summary>Removes the background, cleans up alpha and finds the objects.</summary>
         /// <param name="tolerance">How far (RGB distance) a pixel's color may be from a background color and still count as background.</param>
-        public static CleanImage Clean(RgbaImage source, int tolerance)
+        /// <param name="haze">Pixels with less alpha than this are cleared, after the background is removed.</param>
+        public static CleanImage Clean(RgbaImage source, int tolerance, int haze) => CleanWith(source, tolerance, haze);
+
+        static CleanImage CleanWith(RgbaImage source, int tolerance, int? haze)
         {
             var image = source.Clone();
             var background = BackgroundRemover.Remove(image, tolerance, out var colors, out var average);
-            AlphaCleanup.Apply(image);
-            return new CleanImage(background, image, ObjectFinder.Find(image), colors, average, tolerance);
+            int cleared = haze ?? AlphaCleanup.AutoHaze(image);
+            AlphaCleanup.Apply(image, cleared);
+            return new CleanImage(background, image, ObjectFinder.Find(image), colors, average, tolerance, cleared);
         }
 
         /// <summary>
@@ -217,7 +239,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 cleared.Add(new ImagePart(holeless, part.SourceRect, part.Row));
             }
 
-            return new CleanImage(clean.Background, image, cleared, colors, clean.BackgroundAverage, clean.Tolerance);
+            return new CleanImage(clean.Background, image, cleared, colors, clean.BackgroundAverage, clean.Tolerance, clean.Haze);
         }
 
         /// <summary>
@@ -229,7 +251,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         public static CleanImage SplitGrid(CleanImage clean, int columns, int rows)
         {
             var frames = ObjectFinder.FindFrames(clean.Image, columns, rows);
-            return new CleanImage(clean.Background, clean.Image, frames, clean.BackgroundColors, clean.BackgroundAverage, clean.Tolerance);
+            return new CleanImage(clean.Background, clean.Image, frames, clean.BackgroundColors, clean.BackgroundAverage, clean.Tolerance, clean.Haze);
         }
 
         /// <summary>

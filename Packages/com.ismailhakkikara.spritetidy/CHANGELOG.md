@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Haze: pixels fainter than this are removed. It used to be fixed at 8. Now it is worked out for each image when it
+  is cleaned up: some generators that make the background transparent leave a faint haze over much of the picture,
+  alpha up to about 20, that you can hardly see. Next to an object it counted as the object's glow and made its
+  sprite up to 3% of the image bigger on every side, so the object had more empty space around it than the others,
+  also with Scale Fill. When such a haze covers the picture away from the objects, it is removed now. It can be changed
+  by hand; **Auto** goes back to the worked-out value.
+- `AlphaCleanup.AutoHaze`, `SpriteFixer.Clean` with a haze, and `CleanImage.Haze`.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

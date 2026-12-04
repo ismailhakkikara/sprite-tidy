@@ -33,9 +33,9 @@ namespace IsmailHakkiKara.SpriteTidy
         [SerializeField] int shown;
         [SerializeField] FixSettings settings = new FixSettings();
 
-        // The slow clean-up step, done once for each image and tolerance, with the grid its frames seem to sit in.
-        readonly Dictionary<Texture2D, (int tolerance, CleanImage clean, (int columns, int rows) grid)> cleaned =
-            new Dictionary<Texture2D, (int tolerance, CleanImage clean, (int columns, int rows) grid)>();
+        // The slow clean-up step, done once for each image, tolerance and haze, with the grid its frames seem to sit in.
+        readonly Dictionary<Texture2D, (int tolerance, int haze, CleanImage clean, (int columns, int rows) grid)> cleaned =
+            new Dictionary<Texture2D, (int tolerance, int haze, CleanImage clean, (int columns, int rows) grid)>();
 
         // The cleaned-up images split by a grid, for the images that are.
         readonly Dictionary<Texture2D, (int columns, int rows, CleanImage frames)> framed = new Dictionary<Texture2D, (int columns, int rows, CleanImage frames)>();
@@ -64,6 +64,9 @@ namespace IsmailHakkiKara.SpriteTidy
         {
             // The background tolerance, or -1 until it is worked out, when the image is first cleaned up.
             public int Tolerance = -1;
+
+            // The haze cleared, or 0 to work it out each time the image is cleaned up.
+            public int Haze;
 
             // Split by a grid instead of by objects, and its columns and rows, 0 until they are worked out.
             public bool Grid;
@@ -191,6 +194,7 @@ namespace IsmailHakkiKara.SpriteTidy
             EditorGUILayout.Space();
             DrawImages(width);
             if (DrawTolerance()) Refresh();
+            if (DrawHaze()) Refresh();
 
             EditorGUI.BeginChangeCheck();
             settings.Mode = (ImageMode)Choice("Mode",
@@ -288,6 +292,39 @@ namespace IsmailHakkiKara.SpriteTidy
 
                 if (typed == current) return false;
                 options[shown].Tolerance = typed;
+                return true;
+            }
+        }
+
+        /// <summary>Draws the haze cleared from the shown image. Returns true when it was changed.</summary>
+        bool DrawHaze()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(clean == null))
+            {
+                EditorGUILayout.PrefixLabel(new GUIContent("Haze",
+                    "Pixels fainter than this are removed (alpha, from 1 to 127). Worked out for each image: 8, or just " +
+                    "above the faint haze some generators leave over a transparent background, which would make the " +
+                    "objects bigger than they look. Raise it when a haze is left around the objects, lower it to keep " +
+                    "more of a soft glow or shadow.\n" +
+                    "With several images, each one has its own; this is the one of the image whose result is shown."));
+                int current = clean != null ? clean.Haze : AlphaCleanup.DefaultHaze;
+                int typed = Mathf.Clamp(EditorGUILayout.DelayedIntField(current, GUILayout.MinWidth(38)), 1, AlphaCleanup.MaxHaze);
+                bool auto = GUILayout.Button(new GUIContent("Auto", "Back to the haze worked out for this image."),
+                    EditorStyles.miniButton, GUILayout.Width(40));
+                if (clean == null) return false;
+
+                if (auto)
+                {
+                    // A field that is being edited would keep showing its old number.
+                    GUI.FocusControl(null);
+                    if (options[shown].Haze == 0) return false;
+                    options[shown].Haze = 0;
+                    return true;
+                }
+
+                if (typed == current) return false;
+                options[shown].Haze = typed;
                 return true;
             }
         }
@@ -654,19 +691,21 @@ namespace IsmailHakkiKara.SpriteTidy
 
         /// <summary>
         /// The image cleaned up, split by a grid if it is, with the holes of the ticked objects cleared. The slow part
-        /// is done once for each image and tolerance; the first time, it works out the image's tolerance, and the
+        /// is done once for each image, tolerance and haze; the first time, it works out the image's tolerance, and the
         /// first time it is split by a grid, its columns and rows. Throws when the image can't be read.
         /// </summary>
         CleanImage CleanOf(int index)
         {
             var image = images[index];
             var imageOptions = options[index];
-            if (!cleaned.TryGetValue(image, out var found) || found.tolerance != imageOptions.Tolerance)
+            if (!cleaned.TryGetValue(image, out var found) || found.tolerance != imageOptions.Tolerance || found.haze != imageOptions.Haze)
             {
                 var source = SpriteTidyIO.Load(AssetDatabase.GetAssetPath(image));
                 if (imageOptions.Tolerance < 0) imageOptions.Tolerance = BackgroundRemover.AutoTolerance(source);
-                var objects = SpriteFixer.Clean(source, imageOptions.Tolerance);
-                found = (imageOptions.Tolerance, objects, SpriteFixer.GuessGrid(objects));
+                var objects = imageOptions.Haze > 0
+                    ? SpriteFixer.Clean(source, imageOptions.Tolerance, imageOptions.Haze)
+                    : SpriteFixer.Clean(source, imageOptions.Tolerance);
+                found = (imageOptions.Tolerance, imageOptions.Haze, objects, SpriteFixer.GuessGrid(objects));
                 cleaned[image] = found;
                 framed.Remove(image);
             }
@@ -808,7 +847,10 @@ namespace IsmailHakkiKara.SpriteTidy
             else
                 makes = $"Makes {Count(count, "sprite")} of {size} in a {result[0].Image.Width / settings.Width} × {result[0].Image.Height / settings.Height} grid.";
 
-            var lines = new List<string> { found, makes };
+            var lines = new List<string> { found };
+            if (imageOptions.Haze == 0 && clean.Haze > AlphaCleanup.DefaultHaze)
+                lines.Add($"A faint haze around the objects was removed: Haze is {clean.Haze}.");
+            lines.Add(makes);
             if (settings.Mode == ImageMode.Multiple && cleaned.TryGetValue(image, out var objects))
             {
                 var (columns, rows) = objects.grid;

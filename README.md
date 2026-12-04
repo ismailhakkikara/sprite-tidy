@@ -23,8 +23,9 @@ Open **Window → Sprite Tidy**, or select one or more images in the Project win
 
 | Setting | What it does |
 |---|---|
-| **Images** | The pictures to fix. Drag them into the window, or press **+** to pick one. Click a picture to see its result. All of them are fixed with the same settings, except Tolerance and Split by, which each one has its own of. |
+| **Images** | The pictures to fix. Drag them into the window, or press **+** to pick one. Click a picture to see its result. All of them are fixed with the same settings, except Tolerance, Haze and Split by, which each one has its own of. |
 | **Tolerance** | How far a color may be from the background color and still be removed. Worked out for each image when it is added: 40 for plain colors and checkerboards, up to 50 for textured backgrounds like old paper. Raise it when bits of the background are left, lower it when edges of the objects disappear. **Auto** goes back to the worked-out value. |
+| **Haze** | Pixels fainter than this are removed (alpha, from 1 to 127). Worked out for each image: 8, or just above the faint haze that some generators leave over a transparent background, which would make the objects bigger than they look, with more empty space around them. Raise it when a haze is left around the objects, lower it to keep more of a soft glow or shadow. **Auto** goes back to the worked-out value. |
 | **Mode** | **Single**: the picture shows one object. **Multiple**: it shows several, like a sprite sheet. |
 | **Split by** | Only for Multiple. **Objects**: each separate object is one sprite; good for icons. **Grid**: for sprite sheets whose frames sit in a grid of equal cells. Everything in a cell is one sprite, also pieces that don't touch the rest, like the shadow under a jumping character or the sparks of an explosion. The columns × rows of the grid are worked out from the gaps between the frames; change them when a frame is split in two or two frames are joined. **Auto** goes back to the worked-out grid. |
 | **Output** | Only for Multiple. **Sheet**: one texture with the objects in a grid of equal cells, in the same rows as the source. Made for animations: the frames are lined up, so they don't move from one frame to the next. **Separate**: one file for each object; good for icons. To pack separate sprites into one texture for performance, add them to a Unity [Sprite Atlas](https://docs.unity3d.com/Manual/sprite/atlas/atlas-landing.html). |
@@ -66,11 +67,12 @@ them keeps working. (If the Mode changes from Single to Multiple or back, the ol
 3. **Objects are found.** Each separate object is found in reading order. Loose bits like sparkles join the object they
    belong to, faint glows go to the nearest object, and stray specks are dropped. In Single mode everything stays one object.
    With Split by Grid, everything in a cell of the grid is one frame, and the rows of the grid are kept.
-4. **Objects are scaled and placed.** All objects share one scale, so none grows or shrinks against the others. In a
-   Sheet, the frames are first lined up (with Bottom, on the bottom of each frame, and sideways on its bulk, the
-   columns where most of the body is, so a sword or a slash that reaches the ground doesn't move it); then the whole
-   animation is scaled to fit and placed at the pivot. So a chest stays in place even when its lid opens or sparkles
-   appear on one side. In Separate and Single, each object is placed at the pivot on its own.
+4. **Objects are scaled and placed.** With Scale Same, all objects share one scale, so none grows or shrinks against
+   the others; with Fill, each one fills its sprite on its own. In a Sheet with Same, the frames are first lined up
+   (with Bottom, on the bottom of each frame, and sideways on its bulk, the columns where most of the body is, so a
+   sword or a slash that reaches the ground doesn't move it); then the whole animation is scaled to fit and placed at
+   the pivot. So a chest stays in place even when its lid opens or sparkles appear on one side. In Separate and
+   Single, and with Fill, each object is placed at the pivot on its own.
 
 ## Installation
 

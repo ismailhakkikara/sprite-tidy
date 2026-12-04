@@ -50,7 +50,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
     {
         // Pixels at least this opaque form the solid body of objects. Fainter pixels (glow, soft shadow)
         // are given to the nearest object afterwards.
-        const int SolidAlpha = 128;
+        internal const int SolidAlpha = 128;
 
         // A piece smaller than this share of the largest piece is a fragment (a sparkle, a loose bit), not an object.
         const double FragmentShare = 0.03;
@@ -167,7 +167,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 queue[tail++] = i;
             }
 
-            int glowSteps = (int)Math.Ceiling(GlowReach * Math.Max(w, h));
+            int glowSteps = GlowSteps(w, h);
             for (int head = 0; head < tail; head++)
             {
                 int i = queue[head];
@@ -189,6 +189,9 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
             return owner;
         }
+
+        /// <summary>How far, in pixels, the glow of an object reaches in an image of this size.</summary>
+        internal static int GlowSteps(int width, int height) => (int)Math.Ceiling(GlowReach * Math.Max(width, height));
 
         /// <summary>Used when nothing is solid enough to count as an object: everything visible is one object.</summary>
         static List<ImagePart> WholeImage(RgbaImage image)

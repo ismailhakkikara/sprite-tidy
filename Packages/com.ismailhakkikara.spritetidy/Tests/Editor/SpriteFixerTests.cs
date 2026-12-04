@@ -501,6 +501,23 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
         }
 
         [Test]
+        public void ClearsAHazeOverATransparentPicture()
+        {
+            var image = Filled(400, 300, new Rgba32(200, 210, 230, 15));
+            FillRect(image, 150, 120, 100, 60, Red);
+
+            var clean = SpriteFixer.Clean(image);
+
+            Assert.AreEqual(23, clean.Haze);
+            Assert.AreEqual(1, clean.Parts.Count);
+            Assert.AreEqual(new PixelRect(150, 120, 100, 60), clean.Parts[0].SourceRect, "the haze next to the object is not its glow");
+
+            var hazy = SpriteFixer.Clean(image, BackgroundRemover.DefaultTolerance, AlphaCleanup.DefaultHaze);
+            Assert.AreEqual(AlphaCleanup.DefaultHaze, hazy.Haze);
+            Assert.AreEqual(new PixelRect(138, 108, 124, 84), hazy.Parts[0].SourceRect, "with a haze set by hand, it is kept as glow");
+        }
+
+        [Test]
         public void DoesNotChangeTheSourceImage()
         {
             var image = Checkerboard(64, 64, 8, White, LightGray);
