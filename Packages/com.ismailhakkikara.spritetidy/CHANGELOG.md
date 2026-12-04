@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Added
 
 - Haze: pixels fainter than this are removed. It used to be fixed at 8. Now it is worked out for each image when it
@@ -148,7 +150,8 @@ First release.
   which keeps the smooth shading of generated art; saving again keeps the sprite IDs.
 - `SpriteFixer` and `SpriteTidySaver` for doing the same from code.
 
-[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/ismailhakkikara/sprite-tidy/compare/v0.5.0...v0.5.1
