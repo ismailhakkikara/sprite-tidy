@@ -5,9 +5,10 @@ using System.Linq;
 namespace IsmailHakkiKara.SpriteTidy.Core
 {
     /// <summary>
-    /// Scales a set of objects with one shared scale, so no object grows or shrinks against the others, and places
-    /// each one in a cell. Objects are either pinned one by one at the pivot, or, for the frames of an animation,
-    /// lined up on their base first and then placed as one block, so no frame moves against the others.
+    /// Scales a set of objects with one shared scale, so no object grows or shrinks against the others, or with Fill
+    /// each one on its own so it fills its cell, and places each one in a cell. Objects are either pinned one by one at
+    /// the pivot, or, for the frames of an animation, lined up on their base first and then placed as one block, so no
+    /// frame moves against the others.
     /// </summary>
     sealed class SpriteLayout
     {
@@ -25,6 +26,10 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         // from its base middle, in this many rounds.
         const double BulkReach = 0.25;
         const int BulkRounds = 4;
+
+        // With Fill, an object whose shape is close to that of its cell is stretched by up to this share to fill the
+        // cell. One whose shape is further off keeps it: that is another kind of thing, not a variant drawn a bit off.
+        const double MaxStretch = 0.10;
 
         readonly List<ImagePart> parts;
         readonly int cellWidth;
@@ -54,7 +59,11 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         /// lined up on it, and the whole animation is placed in the cell as the pivot says. Null to place every
         /// object at the pivot on its own.
         /// </param>
-        public SpriteLayout(List<ImagePart> parts, int cellWidth, int cellHeight, int margin, Pivot pivot, LineUp? lineUp)
+        /// <param name="fill">
+        /// Without <paramref name="lineUp"/>: scale each object on its own so it fills its cell, instead of all of them
+        /// with one scale.
+        /// </param>
+        public SpriteLayout(List<ImagePart> parts, int cellWidth, int cellHeight, int margin, Pivot pivot, LineUp? lineUp, bool fill = false)
         {
             this.parts = parts;
             this.cellWidth = cellWidth;
@@ -64,7 +73,7 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             row = 1 - (int)pivot / 3;
 
             List<(double x, double y)> sourcePins;
-            double scale;
+            List<(double x, double y)> scales;
             if (lineUp.HasValue)
             {
                 sourcePins = LineUpPoints(lineUp.Value);
@@ -76,7 +85,8 @@ namespace IsmailHakkiKara.SpriteTidy.Core
                 double below = sourcePins.Max(p => p.y);
                 double above = parts.Select((p, i) => p.Image.Height - sourcePins[i].y).Max();
                 reach = (left + right, below + above);
-                scale = ScaleToFill();
+                double scale = ScaleToFill();
+                scales = parts.Select(_ => (scale, scale)).ToList();
 
                 double blockWidth = reach.x * scale, blockHeight = reach.y * scale;
                 double blockX = column < 0 ? margin : column > 0 ? cellWidth - margin - blockWidth : (cellWidth - blockWidth) / 2;
@@ -87,9 +97,11 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             else
             {
                 sourcePins = parts.Select(p => PinPoint(p.Image)).ToList();
-                reach = (parts.Select((p, i) => Reach(column, sourcePins[i].x, p.Image.Width - sourcePins[i].x)).Max(),
-                         parts.Select((p, i) => Reach(row, sourcePins[i].y, p.Image.Height - sourcePins[i].y)).Max());
-                scale = ScaleToFill();
+                var reaches = parts.Select((p, i) => (x: Reach(column, sourcePins[i].x, p.Image.Width - sourcePins[i].x),
+                                                      y: Reach(row, sourcePins[i].y, p.Image.Height - sourcePins[i].y))).ToList();
+                reach = (reaches.Max(r => r.x), reaches.Max(r => r.y));
+                double scale = ScaleToFill();
+                scales = fill ? reaches.Select(FillScale).ToList() : parts.Select(_ => (scale, scale)).ToList();
                 cellPin = PivotInCell();
                 spritePivot = cellPin;
             }
@@ -97,8 +109,8 @@ namespace IsmailHakkiKara.SpriteTidy.Core
             for (int i = 0; i < parts.Count; i++)
             {
                 var image = parts[i].Image;
-                int width = Math.Max(1, (int)Math.Round(image.Width * scale));
-                int height = Math.Max(1, (int)Math.Round(image.Height * scale));
+                int width = Math.Max(1, (int)Math.Round(image.Width * scales[i].x));
+                int height = Math.Max(1, (int)Math.Round(image.Height * scales[i].y));
                 scaled.Add(Resampler.Resize(image, width, height));
                 pins.Add((sourcePins[i].x * width / image.Width, sourcePins[i].y * height / image.Height));
             }
@@ -302,6 +314,19 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         /// <summary>The largest scale at which all objects fit inside the cell.</summary>
         double ScaleToFill() => Math.Min((cellWidth - 2.0 * margin) / reach.x, (cellHeight - 2.0 * margin) / reach.y);
+
+        /// <summary>
+        /// With Fill: the scale along each axis at which an object that needs this much of a cell at scale 1 fills the
+        /// cell up to the margin. When the two differ by more than <see cref="MaxStretch"/>, the smaller one for both,
+        /// so the object keeps its shape.
+        /// </summary>
+        (double x, double y) FillScale((double x, double y) objectReach)
+        {
+            double x = (cellWidth - 2.0 * margin) / objectReach.x;
+            double y = (cellHeight - 2.0 * margin) / objectReach.y;
+            double even = Math.Min(x, y);
+            return Math.Max(x, y) <= even * (1 + MaxStretch) ? (x, y) : (even, even);
+        }
 
         /// <summary>
         /// Along one axis: how much of a cell an object needs at scale 1 when it reaches <paramref name="before"/>

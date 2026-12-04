@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scale: **Same** gives all objects of an image one scale, as before. **Fill** makes each object fill its sprite on
+  its own, up to the margin. It is for variants of one thing that a generator drew a bit different in size, like a
+  label in several colors: with one scale, the smaller ones got more empty space around them, so no setting gave them
+  all the same margin. An object whose shape is a bit different from the sprite's is stretched by up to 10% to fill
+  it; one whose shape is further off keeps it and is placed at the pivot. In a Sheet, Fill doesn't line up the frames.
+- `FixSettings.Scale` and `Scaling`.
+
 ## [0.5.2] - 2026-12-02
 
 ### Fixed

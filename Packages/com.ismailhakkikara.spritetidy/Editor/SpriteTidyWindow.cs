@@ -208,14 +208,26 @@ namespace IsmailHakkiKara.SpriteTidy
 
                 if (settings.Output == OutputType.Sheet)
                 {
-                    settings.LineUp = (LineUp)Choice("Line up",
-                        "Which part of every frame stays in the same place.\n" +
-                        "Bottom: the base, for things that stand on the ground.\n" +
-                        "Center: the middle, for things that spin or grow from their middle.\n" +
-                        "Top: the top, when effects appear below the object.",
-                        (int)settings.LineUp, "Bottom", "Center", "Top");
+                    using (new EditorGUI.DisabledScope(settings.Scale == Scaling.Fill))
+                    {
+                        settings.LineUp = (LineUp)Choice("Line up",
+                            "Which part of every frame stays in the same place.\n" +
+                            "Bottom: the base, for things that stand on the ground.\n" +
+                            "Center: the middle, for things that spin or grow from their middle.\n" +
+                            "Top: the top, when effects appear below the object.\n" +
+                            "With Scale Fill, frames are not lined up: each one fills its own sprite.",
+                            (int)settings.LineUp, "Bottom", "Center", "Top");
+                    }
                 }
             }
+
+            settings.Scale = (Scaling)Choice("Scale",
+                "Same: one scale for all objects of an image, so they keep their sizes against each other, like a small " +
+                "coin and a big chest.\n" +
+                "Fill: each object fills its sprite on its own, up to the margin. For variants of one thing, like a label " +
+                "in several colors, that were drawn a bit different in size. A shape a bit different from the sprite's " +
+                "is stretched by up to 10% to fill it; one further off keeps its shape.",
+                (int)settings.Scale, "Same", "Fill");
 
             bool fit = DrawSize();
             settings.Margin = Mathf.Clamp(EditorGUILayout.DelayedIntField(

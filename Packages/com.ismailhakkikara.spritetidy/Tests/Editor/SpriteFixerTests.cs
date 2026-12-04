@@ -10,9 +10,12 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
     public class SpriteFixerTests
     {
         static IReadOnlyList<OutputImage> Fix(RgbaImage image, ImageMode mode, OutputType output = OutputType.Sheet, int size = 128,
-            Pivot pivot = Pivot.Center, LineUp lineUp = LineUp.Bottom, int margin = 2, int? height = null)
+            Pivot pivot = Pivot.Center, LineUp lineUp = LineUp.Bottom, int margin = 2, int? height = null, Scaling scale = Scaling.Same)
         {
-            var settings = new FixSettings { Mode = mode, Output = output, Width = size, Height = height ?? size, Margin = margin, Pivot = pivot, LineUp = lineUp };
+            var settings = new FixSettings
+            {
+                Mode = mode, Output = output, Width = size, Height = height ?? size, Margin = margin, Pivot = pivot, LineUp = lineUp, Scale = scale,
+            };
             return SpriteFixer.Fix(image, settings);
         }
 
@@ -58,6 +61,18 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Two objects, like two colors of one label that a generator drew a bit different in size: the first is
+        /// 100 × 50, the second has the given size.
+        /// </summary>
+        static RgbaImage TwoVariants(int secondWidth, int secondHeight = 50)
+        {
+            var image = Transparent(300, 100);
+            FillRect(image, 10, 10, 100, 50, Red);
+            FillRect(image, 150, 10, secondWidth, secondHeight, Gold);
+            return image;
         }
 
         static RgbaImage BigAndSmallSquare()
@@ -229,6 +244,62 @@ namespace IsmailHakkiKara.SpriteTidy.Tests
             Assert.AreEqual(2, result.Count);
             Assert.That(result[0].Image.FindBounds().Width, Is.InRange(123, 125));
             Assert.That(result[1].Image.FindBounds().Width, Is.InRange(61, 63), "the small square stays half as big");
+        }
+
+        [Test]
+        public void FillLeavesOnlyTheMarginAroundEveryObject()
+        {
+            var image = TwoVariants(96);
+            var settings = new FixSettings
+            {
+                Mode = ImageMode.Multiple, Output = OutputType.Separate, Width = 128, Height = 128, Margin = 4, Scale = Scaling.Fill,
+            };
+
+            (settings.Width, settings.Height) = FitSize(settings, image);
+            Assert.AreEqual((128, 68), (settings.Width, settings.Height));
+
+            var result = SpriteFixer.Fix(image, settings);
+            Assert.AreEqual(2, result.Count);
+            foreach (var output in result) Assert.AreEqual(new PixelRect(4, 4, 120, 60), output.Image.FindBounds());
+
+            settings.Scale = Scaling.Same;
+            Assert.AreEqual(115, SpriteFixer.Fix(image, settings)[1].Image.FindBounds().Width, "with one scale, the narrower one has more room on its sides");
+        }
+
+        [TestCase(Pivot.Center, 14)]
+        [TestCase(Pivot.Left, 4)]
+        [TestCase(Pivot.Right, 24)]
+        public void FillKeepsTheShapeOfAnObjectThatIsFurtherOff(Pivot pivot, int expectedX)
+        {
+            // The sprites have room for 120 × 60: the second object would have to be stretched by 20% to fill it.
+            var result = Fix(TwoVariants(100, 60), ImageMode.Multiple, OutputType.Separate, 128, pivot, margin: 4, height: 68, scale: Scaling.Fill);
+
+            Assert.AreEqual(new PixelRect(4, 4, 120, 60), result[0].Image.FindBounds());
+            Assert.AreEqual(new PixelRect(expectedX, 4, 100, 60), result[1].Image.FindBounds(), "not stretched, placed at the pivot");
+        }
+
+        [Test]
+        public void FillFillsEveryCellOfASheet()
+        {
+            var sheet = Fix(TwoVariants(96), ImageMode.Multiple, OutputType.Sheet, 128, margin: 4, height: 68, scale: Scaling.Fill)[0];
+
+            Assert.AreEqual(2, sheet.Sprites.Count);
+            foreach (var sprite in sheet.Sprites)
+            {
+                Assert.AreEqual(new PixelRect(4, 4, 120, 60), sheet.Image.Crop(sprite.Rect).FindBounds());
+                Assert.AreEqual(0.5f, sprite.PivotX);
+                Assert.AreEqual(0.5f, sprite.PivotY);
+            }
+        }
+
+        [TestCase(Scaling.Same, 115)]
+        [TestCase(Scaling.Fill, 120)]
+        public void FillStretchesASingleObjectALittle(Scaling scale, int expectedWidth)
+        {
+            var result = Fix(ObjectOf(96, 50), ImageMode.Single, size: 128, height: 68, margin: 4, scale: scale);
+
+            Assert.AreEqual(expectedWidth, result[0].Image.FindBounds().Width);
+            Assert.AreEqual(60, result[0].Image.FindBounds().Height);
         }
 
         [Test]

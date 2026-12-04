@@ -24,7 +24,28 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         Separate,
     }
 
-    /// <summary>Which part of every frame of a <see cref="OutputType.Sheet"/> is kept in the same place.</summary>
+    /// <summary>How the objects of an image are scaled to their sprites.</summary>
+    public enum Scaling
+    {
+        /// <summary>
+        /// One scale for all objects of an image, so they keep their sizes against each other, like a small coin and a
+        /// big chest. The biggest object fills its sprite.
+        /// </summary>
+        Same,
+
+        /// <summary>
+        /// Each object fills its sprite on its own, up to the margin. For variants of one thing, like a label or a
+        /// button in several colors, that were drawn a bit different in size. An object whose shape is a bit different
+        /// from the sprite's is stretched by up to 10% to fill it; one whose shape is further off keeps it and is
+        /// placed at the pivot. The frames of a <see cref="OutputType.Sheet"/> are not lined up.
+        /// </summary>
+        Fill,
+    }
+
+    /// <summary>
+    /// Which part of every frame of a <see cref="OutputType.Sheet"/> is kept in the same place. Not used with
+    /// <see cref="Scaling.Fill"/>.
+    /// </summary>
     public enum LineUp
     {
         /// <summary>The base, for things that stand on the ground.</summary>
@@ -68,8 +89,10 @@ namespace IsmailHakkiKara.SpriteTidy.Core
 
         public Pivot Pivot = Pivot.Center;
 
-        /// <summary>Only for <see cref="OutputType.Sheet"/>.</summary>
+        /// <summary>Only for <see cref="OutputType.Sheet"/> with <see cref="Scaling.Same"/>.</summary>
         public LineUp LineUp = LineUp.Bottom;
+
+        public Scaling Scale = Scaling.Same;
     }
 
     /// <summary>The source image after background removal and alpha cleanup, and the objects found in it.</summary>
@@ -259,7 +282,9 @@ namespace IsmailHakkiKara.SpriteTidy.Core
         static SpriteLayout LayoutOf(List<ImagePart> parts, FixSettings settings)
         {
             int margin = Math.Max(0, Math.Min(settings.Margin, Math.Min(settings.Width, settings.Height) / 2 - 1));
-            return new SpriteLayout(parts, settings.Width, settings.Height, margin, settings.Pivot, IsSheet(settings) ? settings.LineUp : (LineUp?)null);
+            bool fill = settings.Scale == Scaling.Fill;
+            var lineUp = IsSheet(settings) && !fill ? settings.LineUp : (LineUp?)null;
+            return new SpriteLayout(parts, settings.Width, settings.Height, margin, settings.Pivot, lineUp, fill);
         }
     }
 }
